@@ -36,7 +36,7 @@ import tj.jasurbek.projectlib.ui.designsystem.DS
 import tj.jasurbek.projectlib.ui.designsystem.DSCard
 import tj.jasurbek.projectlib.ui.designsystem.DSEmptyState
 import tj.jasurbek.projectlib.ui.designsystem.DSSpace
-import tj.jasurbek.projectlib.ui.forms.IdeaFormSheet
+import tj.jasurbek.projectlib.ui.forms.IdeaEditSheet
 import tj.jasurbek.projectlib.data.DEFAULT_STATUSES
 
 private data class Target(val projectId: String, val idea: Idea)
@@ -127,8 +127,8 @@ fun IdeasScreen(nav: Nav) {
     }
 
     editing?.let { t ->
-        IdeaFormSheet(t.idea, onDismiss = { editing = null }, columns = projects.firstOrNull { it.id == t.projectId }?.columns ?: DEFAULT_STATUSES,
-            onSubmit = { repo.updateIdea(t.projectId, t.idea.id, it); toast("Идея сохранена") })
+        val p = projects.firstOrNull { it.id == t.projectId }
+        IdeaEditSheet(t.projectId, t.idea.id, p?.columns ?: DEFAULT_STATUSES, readOnly = p?.canEdit != true, onDismiss = { editing = null })
     }
     deleting?.let { t ->
         ConfirmDialog("Удалить идею?", "«${t.idea.title}» будет удалена.", "Удалить идею",

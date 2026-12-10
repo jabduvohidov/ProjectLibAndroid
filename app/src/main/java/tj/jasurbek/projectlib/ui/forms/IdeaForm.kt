@@ -22,6 +22,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import tj.jasurbek.projectlib.App
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +58,6 @@ import java.time.ZoneOffset
 
 private val DUE_PRESETS = listOf("Сегодня" to 0L, "Завтра" to 1L, "Через неделю" to 7L)
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun IdeaFormSheet(
     initial: Idea?,
@@ -70,7 +75,6 @@ fun IdeaFormSheet(
     var dueDate by remember { mutableStateOf(initial?.dueDate ?: "") }
     var attachments by remember { mutableStateOf<List<Attachment>>(initial?.attachments ?: emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
-    var picking by remember { mutableStateOf(false) }
 
     FormSheet(
         title = if (initial != null) "Изменить идею" else "Новая идея",
@@ -81,42 +85,93 @@ fun IdeaFormSheet(
             else { onSubmit(IdeaInput(title.trim(), description.trim(), status, priority, dueDate, attachments)); true }
         },
     ) {
-        DSTextField("Идея", title, { title = it; error = null }, placeholder = "Например, тёмная тема", error = error)
-        TextArea("Подробности", description, { description = it }, placeholder = "Необязательно", maxLength = 1000)
-        SelectField(
-            "Статус", columns.of(status), columns,
-            { if (it.excluded == true) "${it.label} · вне прогресса" else "${it.label} · ${it.percent}%" },
-            { status = it.id }, leading = { StatusDot(it.dsTone) },
+        IdeaFields(
+            title, { title = it; error = null }, error, description, { description = it },
+            status, { status = it }, priority, { priority = it }, dueDate, { dueDate = it }, attachments, { attachments = it }, columns,
         )
-        Column(verticalArrangement = Arrangement.spacedBy(DSSpace.sm)) {
-            Text("Приоритет", style = MaterialTheme.typography.labelLarge, color = DS.colors.textSecondary)
-            Row(horizontalArrangement = Arrangement.spacedBy(DSSpace.xs)) {
-                Priority.entries.forEach { p -> DSChip(p.label, selected = priority == p, soft = true, onClick = { priority = p }) }
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(DSSpace.sm)) {
-            Text("Срок", style = MaterialTheme.typography.labelLarge, color = DS.colors.textSecondary)
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(MaterialTheme.shapes.medium).background(DS.colors.surface)
-                    .border(1.dp, DS.colors.borderStrong, MaterialTheme.shapes.medium).clickable { picking = true }.padding(horizontal = DSSpace.lg),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DSSpace.sm),
-            ) {
-                Icon(Icons.Rounded.Event, null, tint = DS.colors.textTertiary)
-                Text(
-                    if (dueDate.isEmpty()) "Без срока" else formatDue(dueDate),
-                    style = MaterialTheme.typography.bodyLarge, color = if (dueDate.isEmpty()) DS.colors.textTertiary else DS.colors.textPrimary,
-                )
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(DSSpace.xs), verticalArrangement = Arrangement.spacedBy(DSSpace.xs)) {
-                DUE_PRESETS.forEach { (label, days) ->
-                    val d = addDaysISO(days)
-                    DSChip(label, selected = dueDate == d, soft = true, onClick = { dueDate = d })
-                }
-                if (dueDate.isNotEmpty()) DSChip("Без срока", selected = false, onClick = { dueDate = "" })
-            }
-        }
-        AttachmentEditor(attachments) { attachments = it }
     }
+}
+
+/**
+ * An existing idea, edited in place (web: IdeaPanel): every change is saved as you make it — text shortly after
+ * typing stops and when the sheet closes, the rest at once. An empty title is never saved. [readOnly]: shown, not saved.
+ */
+@Composable
+fun IdeaEditSheet(projectId: String, ideaId: String, columns: List<StatusDef>, readOnly: Boolean, onDismiss: () -> Unit) {
+    val repo = App.instance.repo
+    val projects by repo.shownProjects.collectAsStateWithLifecycle()
+    val idea = projects.find { it.id == projectId }?.ideas?.find { it.id == ideaId }
+    var title by remember { mutableStateOf(idea?.title ?: "") }
+    var description by remember { mutableStateOf(idea?.description ?: "") }
+    val save = { change: (Idea) -> Idea -> if (!readOnly) repo.updateIdea(projectId, ideaId, change) }
+    val flush by rememberUpdatedState {
+        val t = title.trim()
+        save { it.copy(title = t.ifEmpty { it.title }, description = description.trim()) }
+    }
+    LaunchedEffect(title, description) { delay(600); flush() }
+    DisposableEffect(Unit) { onDispose { flush() } }
+    LaunchedEffect(idea == null) { if (idea == null) onDismiss() } // deleted meanwhile (another device)
+    if (idea == null) return
+
+    FormSheet(title = if (readOnly) "Идея · только просмотр" else "Идея", submitLabel = null, onDismiss = onDismiss) {
+        IdeaFields(
+            title, { title = it }, null, description, { description = it },
+            columns.of(idea.status).id, { s -> save { it.copy(status = s) } },
+            idea.priority, { p -> save { it.copy(priority = p) } },
+            idea.dueDate ?: "", { d -> save { it.copy(dueDate = d) } },
+            idea.attachments ?: emptyList(), { a -> save { it.copy(attachments = a) } }, columns,
+        )
+        if (!readOnly) Text("Изменения сохраняются автоматически", style = MaterialTheme.typography.bodySmall, color = DS.colors.textTertiary)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun IdeaFields(
+    title: String, onTitle: (String) -> Unit, titleError: String?,
+    description: String, onDescription: (String) -> Unit,
+    status: String, onStatus: (String) -> Unit,
+    priority: Priority, onPriority: (Priority) -> Unit,
+    dueDate: String, onDue: (String) -> Unit,
+    attachments: List<Attachment>, onAttachments: (List<Attachment>) -> Unit,
+    columns: List<StatusDef>,
+) {
+    var picking by remember { mutableStateOf(false) }
+    DSTextField("Идея", title, onTitle, placeholder = "Например, тёмная тема", error = titleError)
+    TextArea("Подробности", description, onDescription, placeholder = "Необязательно", maxLength = 1000)
+    SelectField(
+        "Статус", columns.of(status), columns,
+        { if (it.excluded == true) "${it.label} · вне прогресса" else "${it.label} · ${it.percent}%" },
+        { onStatus(it.id) }, leading = { StatusDot(it.dsTone) },
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(DSSpace.sm)) {
+        Text("Приоритет", style = MaterialTheme.typography.labelLarge, color = DS.colors.textSecondary)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(DSSpace.xs), verticalArrangement = Arrangement.spacedBy(DSSpace.xs)) {
+            Priority.entries.forEach { p -> DSChip(p.label, selected = priority == p, soft = true, onClick = { onPriority(p) }) }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(DSSpace.sm)) {
+        Text("Срок", style = MaterialTheme.typography.labelLarge, color = DS.colors.textSecondary)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(MaterialTheme.shapes.medium).background(DS.colors.surface)
+                .border(1.dp, DS.colors.borderStrong, MaterialTheme.shapes.medium).clickable { picking = true }.padding(horizontal = DSSpace.lg),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DSSpace.sm),
+        ) {
+            Icon(Icons.Rounded.Event, null, tint = DS.colors.textTertiary)
+            Text(
+                if (dueDate.isEmpty()) "Без срока" else formatDue(dueDate),
+                style = MaterialTheme.typography.bodyLarge, color = if (dueDate.isEmpty()) DS.colors.textTertiary else DS.colors.textPrimary,
+            )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(DSSpace.xs), verticalArrangement = Arrangement.spacedBy(DSSpace.xs)) {
+            DUE_PRESETS.forEach { (label, days) ->
+                val d = addDaysISO(days)
+                DSChip(label, selected = dueDate == d, soft = true, onClick = { onDue(d) })
+            }
+            if (dueDate.isNotEmpty()) DSChip("Без срока", selected = false, onClick = { onDue("") })
+        }
+    }
+    AttachmentEditor(attachments, onAttachments)
 
     if (picking) {
         val initialMillis = runCatching { LocalDate.parse(dueDate).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
@@ -125,7 +180,7 @@ fun IdeaFormSheet(
             onDismissRequest = { picking = false },
             confirmButton = {
                 DSButton("Готово", {
-                    state.selectedDateMillis?.let { dueDate = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString() }
+                    state.selectedDateMillis?.let { onDue(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString()) }
                     picking = false
                 }, variant = DSButtonVariant.Ghost)
             },

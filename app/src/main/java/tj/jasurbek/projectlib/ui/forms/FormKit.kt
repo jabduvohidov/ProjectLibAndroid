@@ -55,14 +55,15 @@ import tj.jasurbek.projectlib.ui.designsystem.DSSpace
 /**
  * A form in a bottom sheet (web: Dialog → bottom sheet on mobile): title, scrolling body,
  * Cancel + one accent submit button. [onSubmit] returns true when the form is valid and the sheet may close.
+ * [submitLabel] null: the form saves as you go (web: idea side panel), the footer is a single "Готово".
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FormSheet(
     title: String,
-    submitLabel: String,
+    submitLabel: String?,
     onDismiss: () -> Unit,
-    onSubmit: () -> Boolean,
+    onSubmit: () -> Boolean = { true },
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -95,8 +96,11 @@ fun FormSheet(
                 Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = DSSpace.xl, vertical = DSSpace.md),
                 horizontalArrangement = Arrangement.spacedBy(DSSpace.sm),
             ) {
-                DSButton("Отмена", { close() }, Modifier.weight(1f), variant = DSButtonVariant.Secondary)
-                DSButton(submitLabel, { if (onSubmit()) close() }, Modifier.weight(1f))
+                if (submitLabel == null) DSButton("Готово", { close() }, Modifier.weight(1f), variant = DSButtonVariant.Secondary)
+                else {
+                    DSButton("Отмена", { close() }, Modifier.weight(1f), variant = DSButtonVariant.Secondary)
+                    DSButton(submitLabel, { if (onSubmit()) close() }, Modifier.weight(1f))
+                }
             }
         }
         }

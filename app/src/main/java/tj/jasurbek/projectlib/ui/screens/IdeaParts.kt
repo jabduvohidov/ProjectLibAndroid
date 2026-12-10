@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -111,6 +112,8 @@ fun IdeasToolbar(
     sort: IdeaSort, onSort: (IdeaSort) -> Unit,
     filter: IdeaFilter, onFilter: (IdeaFilter) -> Unit,
     allStatusChips: Boolean = false,
+    /** false: the screen switches list/board itself (project tabs). */
+    showLayout: Boolean = true,
 ) {
     val today = todayISO()
     fun count(f: IdeaFilter) = ideas.count { (i, cols) -> f.matches(i, cols, today) }
@@ -119,7 +122,8 @@ fun IdeasToolbar(
     val overdue = count(IdeaFilter.Overdue)
     Column(verticalArrangement = Arrangement.spacedBy(DSSpace.md)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            DSSegmentedControl(listOf(IdeaLayout.List to "Список", IdeaLayout.Board to "Доска"), layout, onLayout, Modifier.widthIn(max = 220.dp))
+            if (showLayout) DSSegmentedControl(listOf(IdeaLayout.List to "Список", IdeaLayout.Board to "Доска"), layout, onLayout, Modifier.widthIn(max = 220.dp))
+            else Spacer(Modifier.weight(1f))
             if (layout == IdeaLayout.List) {
                 var open by remember { mutableStateOf(false) }
                 Box {

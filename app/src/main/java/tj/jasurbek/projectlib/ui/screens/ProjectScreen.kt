@@ -74,17 +74,21 @@ import tj.jasurbek.projectlib.ui.designsystem.DSCard
 import tj.jasurbek.projectlib.ui.designsystem.DSEmptyState
 import tj.jasurbek.projectlib.ui.designsystem.DSIconBox
 import tj.jasurbek.projectlib.ui.designsystem.DSProgressBar
-import tj.jasurbek.projectlib.ui.designsystem.DSSectionHeader
+import tj.jasurbek.projectlib.ui.designsystem.DSSegmentedControl
 import tj.jasurbek.projectlib.ui.designsystem.DSSpace
 import tj.jasurbek.projectlib.ui.designsystem.DSTone
+import tj.jasurbek.projectlib.ui.forms.IdeaEditSheet
 import tj.jasurbek.projectlib.ui.forms.IdeaFormSheet
 import tj.jasurbek.projectlib.ui.forms.ProjectFormSheet
 import tj.jasurbek.projectlib.ui.launch.LaunchButton
 import tj.jasurbek.projectlib.ui.launch.LocalLauncher
 import tj.jasurbek.projectlib.ui.launch.linkIcon
 
-/** Open / edit idea dialog state: [idea] = edit, else new idea with [status]. */
-data class IdeaDialog(val idea: Idea? = null, val status: String? = null, val projectId: String)
+/** New idea dialog state: added to the column [status]. */
+data class IdeaDialog(val status: String? = null, val projectId: String)
+
+/** Project screen tabs (web: Доска · Список · Ссылки · Обзор); Board/List are the ideas layout. */
+enum class ProjectTab { Board, List, Links, About }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -104,6 +108,9 @@ fun ProjectScreen(id: String, nav: Nav) {
     var menu by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     var configuring by remember { mutableStateOf(false) }
+    var openIdea by rememberSaveable { mutableStateOf<String?>(null) }
+    // Ideas (Board/List by the remembered layout), Links or About.
+    var section by rememberSaveable { mutableStateOf(ProjectTab.Board) }
     val auth by app.auth.state.collectAsStateWithLifecycle()
 
     if (project == null) {
@@ -124,6 +131,7 @@ fun ProjectScreen(id: String, nav: Nav) {
     val manage = project.canManage // owner or admin
     val hasMenu = canEdit || manage
     val columns = project.columns
+    val tab = if (section == ProjectTab.Board) (if (settings.ideaLayout == IdeaLayout.Board) ProjectTab.Board else ProjectTab.List) else section
     val ideas = project.ideas.filter { filter.matches(it, columns) }.sortedWith(ideaSorter(settings.ideaSort, columns))
 
     AppScreen(
@@ -160,28 +168,68 @@ fun ProjectScreen(id: String, nav: Nav) {
         },
         fab = { if (canEdit) AccentFab("Новая идея") { ideaDialog = IdeaDialog(projectId = project.id) } },
     ) {
-        // Hero
-        item(key = "hero") {
+        // Header (web: one line under the title): status, tags, who owns it, a short description, progress + launch.
+        item(key = "header") {
+            Column(verticalArrangement = Arrangement.spacedBy(DSSpace.md)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(DSSpace.sm), verticalArrangement = Arrangement.spacedBy(DSSpace.sm),
+                    itemVerticalAlignment = Alignment.CenterVertically) {
+                    ProjectStatusBadge(project.status)
+                    project.tags.forEach { Text("#$it", style = MaterialTheme.typography.bodySmall, color = DS.colors.textTertiary) }
+                    if (!owner) PersonChip(project.ownerId, "Владелец:")
+                    if (!canEdit) DSBadge("Только просмотр", DSTone.Neutral)
+                    if (project.access == Access.Admin) DSBadge("Доступ администратора", DSTone.Info)
+                    if (manage && project.shareCount > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DSSpace.xs)) {
+                        Icon(Icons.Rounded.Group, null, tint = DS.colors.textTertiary, modifier = Modifier.size(14.dp))
+                        Text("Общий доступ: ${project.shareCount}", style = MaterialTheme.typography.labelMedium, color = DS.colors.textTertiary)
+                    }
+                }
+                if (project.description.isNotEmpty()) {
+                    Text(project.description, style = MaterialTheme.typography.bodyMedium, color = DS.colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DSSpace.md)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DSSpace.xs)) {
+                        Text("${prog.done} / ${prog.total} · ${prog.percent}%", style = MaterialTheme.typography.labelMedium, color = DS.colors.textSecondary)
+                        DSProgressBar(prog.percent / 100f)
+                    }
+                    LaunchButton(project, compact = true)
+                }
+            }
+        }
+        item(key = "tabs") {
+            DSSegmentedControl(
+                listOf(ProjectTab.Board to "Доска", ProjectTab.List to "Список",
+                    ProjectTab.Links to if (project.links.isEmpty()) "Ссылки" else "Ссылки · ${project.links.size}", ProjectTab.About to "Обзор"),
+                tab, { t ->
+                    when (t) {
+                        ProjectTab.Board -> { app.settings.setIdeaLayout(IdeaLayout.Board); section = ProjectTab.Board }
+                        ProjectTab.List -> { app.settings.setIdeaLayout(IdeaLayout.List); section = ProjectTab.Board }
+                        else -> section = t
+                    }
+                },
+            )
+        }
+
+        if (section == ProjectTab.Links) item(key = "links") {
+            if (project.links.isEmpty()) {
+                DSCard {
+                    Text(if (canEdit) "Нет ссылок. Добавьте web-версию, диплинк, магазин или локальную команду — и запускайте отсюда." else "Ссылок нет.",
+                        style = MaterialTheme.typography.bodyMedium, color = DS.colors.textSecondary)
+                    if (canEdit) {
+                        Spacer(Modifier.height(DSSpace.md))
+                        DSButton("Добавить ссылку", { editing = true }, variant = DSButtonVariant.Outline, size = DSButtonSize.Sm, leadingIcon = Icons.Rounded.Add)
+                    }
+                }
+            } else {
+                ListGroup {
+                    project.links.forEachIndexed { i, l ->
+                        if (i > 0) GroupDivider()
+                        LinkRow(project, l)
+                    }
+                }
+            }
+        } else if (section == ProjectTab.About) item(key = "about") {
             DSCard {
                 Column(verticalArrangement = Arrangement.spacedBy(DSSpace.lg)) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(DSSpace.sm), verticalArrangement = Arrangement.spacedBy(DSSpace.sm),
-                        itemVerticalAlignment = Alignment.CenterVertically) {
-                        ProjectStatusBadge(project.status)
-                        project.tags.forEach { TagChip(it) }
-                    }
-                    // Whose project and what you may do with it (web: under the title).
-                    if (!owner || project.shareCount > 0) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(DSSpace.sm), verticalArrangement = Arrangement.spacedBy(DSSpace.sm),
-                            itemVerticalAlignment = Alignment.CenterVertically) {
-                            if (!owner) PersonChip(project.ownerId, "Владелец:")
-                            if (!canEdit) DSBadge("Только просмотр", DSTone.Neutral)
-                            if (project.access == Access.Admin) DSBadge("Доступ администратора", DSTone.Info)
-                            if (manage && project.shareCount > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DSSpace.xs)) {
-                                Icon(Icons.Rounded.Group, null, tint = DS.colors.textTertiary, modifier = Modifier.size(14.dp))
-                                Text("Общий доступ: ${project.shareCount}", style = MaterialTheme.typography.labelMedium, color = DS.colors.textTertiary)
-                            }
-                        }
-                    }
                     if (project.description.isNotEmpty()) {
                         Text(project.description, style = MaterialTheme.typography.bodyLarge, color = DS.colors.textPrimary)
                     } else if (canEdit) {
@@ -207,43 +255,12 @@ fun ProjectScreen(id: String, nav: Nav) {
                     }
                 }
             }
-        }
-
-        // Links
-        item(key = "links") {
-            Column(verticalArrangement = Arrangement.spacedBy(DSSpace.sm)) {
-                DSSectionHeader("Приложения и ссылки")
-                if (project.links.isEmpty()) {
-                    DSCard {
-                        Text(if (canEdit) "Нет ссылок. Добавьте web-версию, диплинк, магазин или локальную команду — и запускайте отсюда." else "Ссылок нет.",
-                            style = MaterialTheme.typography.bodyMedium, color = DS.colors.textSecondary)
-                        if (canEdit) {
-                            Spacer(Modifier.height(DSSpace.md))
-                            DSButton("Добавить ссылку", { editing = true }, variant = DSButtonVariant.Outline, size = DSButtonSize.Sm, leadingIcon = Icons.Rounded.Add)
-                        }
-                    }
-                } else {
-                    ListGroup {
-                        project.links.forEachIndexed { i, l ->
-                            if (i > 0) GroupDivider()
-                            LinkRow(project, l)
-                        }
-                    }
-                }
-            }
-        }
-
-        // Ideas
-        item(key = "ideas-header") {
-            Column(verticalArrangement = Arrangement.spacedBy(DSSpace.md)) {
-                DSSectionHeader("Идеи · ${project.ideas.size}", actionLabel = if (canEdit) "Колонки" else null, onAction = { configuring = true })
-                if (project.ideas.isNotEmpty()) {
-                    IdeasToolbar(
-                        project.ideas.map { it to columns }, settings.ideaLayout, app.settings::setIdeaLayout, settings.ideaSort, app.settings::setIdeaSort,
-                        filter, { filter = it },
-                    )
-                }
-            }
+        } else {
+        if (project.ideas.isNotEmpty() && settings.ideaLayout == IdeaLayout.List) item(key = "ideas-toolbar") {
+            IdeasToolbar(
+                project.ideas.map { it to columns }, settings.ideaLayout, app.settings::setIdeaLayout, settings.ideaSort, app.settings::setIdeaSort,
+                filter, { filter = it }, showLayout = false,
+            )
         }
         when {
             project.ideas.isEmpty() -> item(key = "ideas-empty") {
@@ -257,8 +274,8 @@ fun ProjectScreen(id: String, nav: Nav) {
                 IdeaBoard(
                     project.ideas.map { BoardItem(project.id, it, readOnly = !canEdit, columns = columns) },
                     projectBoard(project),
-                    onEdit = { ideaDialog = IdeaDialog(it.idea, projectId = project.id) },
-                    onAdd = if (canEdit) ({ ideaDialog = IdeaDialog(status = it, projectId = project.id) }) else null,
+                    onEdit = { openIdea = it.idea.id },
+                    onAdd = if (canEdit) ({ ideaDialog = IdeaDialog(it, project.id) }) else null,
                     onConfigure = if (canEdit) ({ configuring = true }) else null,
                 )
             }
@@ -270,11 +287,12 @@ fun ProjectScreen(id: String, nav: Nav) {
                 ListGroup {
                     ideas.forEachIndexed { i, idea ->
                         if (i > 0) GroupDivider()
-                        IdeaRow(project.id, idea, onEdit = { ideaDialog = IdeaDialog(idea, projectId = project.id) }, onDelete = { ideaToDelete = idea }, columns = columns,
+                        IdeaRow(project.id, idea, onEdit = { openIdea = idea.id }, onDelete = { ideaToDelete = idea }, columns = columns,
                             readOnly = !canEdit, showAuthor = !owner || project.shareCount > 0)
                     }
                 }
             }
+        }
         }
     }
 
@@ -284,10 +302,12 @@ fun ProjectScreen(id: String, nav: Nav) {
         ProjectFormSheet(project, onDismiss = { editing = false }) { repo.updateProject(project.id, it); toast("Проект сохранён") }
     }
     ideaDialog?.let { d ->
-        IdeaFormSheet(d.idea, onDismiss = { ideaDialog = null }, defaultStatus = d.status, columns = project.columns, onSubmit = { input ->
-            if (d.idea != null) { repo.updateIdea(project.id, d.idea.id, input); toast("Идея сохранена") }
-            else { repo.addIdea(project.id, input); toast("Идея добавлена") }
+        IdeaFormSheet(null, onDismiss = { ideaDialog = null }, defaultStatus = d.status, columns = project.columns, onSubmit = { input ->
+            repo.addIdea(project.id, input); toast("Идея добавлена")
         })
+    }
+    openIdea?.let { ideaId ->
+        IdeaEditSheet(project.id, ideaId, project.columns, readOnly = !canEdit, onDismiss = { openIdea = null })
     }
     if (confirmDelete) {
         ConfirmDialog(
