@@ -1,6 +1,23 @@
 package tj.jasurbek.projectlib.ui.screens
 
 import android.content.ClipData
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import tj.jasurbek.projectlib.data.parseQuick
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import android.content.ClipDescription
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -25,8 +42,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ViewColumn
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.stateDescription
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -128,7 +143,11 @@ private const val MIME = "application/x-projectlib-idea"
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun IdeaBoard(items: List<BoardItem>, spec: BoardSpec, onEdit: (BoardItem) -> Unit, onAdd: ((String) -> Unit)? = null, onConfigure: (() -> Unit)? = null) {
+fun IdeaBoard(
+    items: List<BoardItem>, spec: BoardSpec, onEdit: (BoardItem) -> Unit, onAdd: ((String) -> Unit)? = null, onConfigure: (() -> Unit)? = null,
+    /** With it, "+" opens a one-line field at the top of the column (quick capture, data/QuickAdd.kt) instead of [onAdd]. */
+    onQuickAdd: ((key: String, text: String) -> Unit)? = null,
+) {
     val repo = App.instance.repo
     val toast = LocalToast.current
     val byId = items.associateBy { it.idea.id }
@@ -164,23 +183,12 @@ fun IdeaBoard(items: List<BoardItem>, spec: BoardSpec, onEdit: (BoardItem) -> Un
 
     Column(verticalArrangement = Arrangement.spacedBy(DSSpace.sm)) {
     Row(
-        Modifier.clip(MaterialTheme.shapes.small).clickable(role = Role.Switch) { App.instance.settings.setHideEmptyColumns(!settings.hideEmptyColumns) }
-            .semantics { stateDescription = if (settings.hideEmptyColumns) "Включено" else "Выключено" }
-            .padding(horizontal = DSSpace.sm, vertical = DSSpace.xs),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DSSpace.xs),
-    ) {
-        Icon(if (settings.hideEmptyColumns) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, null,
-            tint = DS.colors.textSecondary, modifier = Modifier.size(18.dp))
-        Text(if (settings.hideEmptyColumns) "Показать пустые колонки" else "Скрыть пустые колонки",
-            style = MaterialTheme.typography.labelLarge, color = DS.colors.textSecondary)
-    }
-    Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(DSSpace.md),
     ) {
         spec.columns.filter { it !in hidden }.forEach { col ->
             BoardColumn(
-                col, spec.columns, columns.getValue(col.key), cardBounds, onEdit, onAdd,
+                col, spec.columns, columns.getValue(col.key), cardBounds, onEdit, onAdd, onQuickAdd,
                 onDrop = { id, y -> move(id, col.key, y) },
                 onMove = { id, to -> move(id, to, null) },
             )
@@ -269,10 +277,12 @@ private fun BoardColumn(
     cardBounds: MutableMap<String, ClosedFloatingPointRange<Float>>,
     onEdit: (BoardItem) -> Unit,
     onAdd: ((String) -> Unit)?,
+    onQuickAdd: ((String, String) -> Unit)?,
     onDrop: (id: String, y: Float) -> Unit,
     onMove: (id: String, to: String) -> Unit,
 ) {
     var over by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
     val target = remember(status.key) {
         object : DragAndDropTarget {
             override fun onEntered(event: DragAndDropEvent) { over = true }
@@ -300,10 +310,13 @@ private fun BoardColumn(
             StatusDot(status.tone)
             Text(status.name, style = MaterialTheme.typography.labelLarge, color = DS.colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${cards.size}", style = MaterialTheme.typography.labelLarge, color = DS.colors.textTertiary, modifier = Modifier.weight(1f))
-            if (onAdd != null) {
-                tj.jasurbek.projectlib.ui.common.ContentIconButton(Icons.Rounded.Add, "Добавить идею в «${status.name}»") { onAdd(status.key) }
+            if (onAdd != null || onQuickAdd != null) {
+                tj.jasurbek.projectlib.ui.common.ContentIconButton(Icons.Rounded.Add, "Добавить идею в «${status.name}»") {
+                    if (onQuickAdd != null) adding = true else onAdd!!(status.key)
+                }
             } else Box(Modifier.size(36.dp))
         }
+        if (adding && onQuickAdd != null) QuickAddField("Новая идея в «${status.name}»", { onQuickAdd(status.key, it) }, { adding = false })
         if (cards.isEmpty()) {
             Text(
                 "Перетащите сюда", style = MaterialTheme.typography.bodySmall, color = DS.colors.textTertiary,
@@ -314,6 +327,37 @@ private fun BoardColumn(
             BoardCard(item, all.filter { it.key != status.key }, onClick = { onEdit(item) }, onMove = { to -> onMove(item.idea.id, to) },
                 modifier = Modifier.onGloballyPositioned { c -> val b = c.boundsInRoot(); cardBounds[item.idea.id] = b.top..b.bottom })
         } }
+    }
+}
+
+/** One-line field at the top of a column: Done adds and stays open for the next idea; leaving it empty closes it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickAddField(label: String, onAdd: (String) -> Unit, onClose: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val q = parseQuick(text)
+    fun submit() { if (q.title.isNotEmpty()) { onAdd(text); text = "" } else onClose() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Column(verticalArrangement = Arrangement.spacedBy(DSSpace.xs)) {
+        OutlinedTextField(
+            value = text, onValueChange = { if (it.length <= 300) text = it }, singleLine = true,
+            placeholder = { Text("Идея… !высокий завтра", color = DS.colors.textTertiary) },
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
+            shape = MaterialTheme.shapes.medium, textStyle = MaterialTheme.typography.bodyMedium,
+            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = DS.colors.surface, unfocusedContainerColor = DS.colors.surface,
+                focusedBorderColor = DS.colors.accent, unfocusedBorderColor = DS.colors.borderStrong),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = label }
+                // Hardware keyboard Enter (emulator, Chromebook) — the IME action alone doesn't fire for it.
+                .onPreviewKeyEvent { if (it.key == Key.Enter && it.type == KeyEventType.KeyUp) { submit(); true } else it.key == Key.Enter }
+                .onFocusChanged { if (focused && !it.isFocused && text.isBlank()) onClose(); focused = it.isFocused },
+        )
+        if (q.priority != null || q.dueDate != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(DSSpace.xs)) {
+            q.priority?.let { DSBadge(it.label, it.tone) }
+            q.dueDate?.let { DSBadge("Срок: ${tj.jasurbek.projectlib.ui.common.formatDue(it)}", DSTone.Neutral) }
+        }
     }
 }
 

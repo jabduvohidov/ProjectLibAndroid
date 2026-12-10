@@ -190,6 +190,7 @@ fun ProjectCard(p: Project, onOpen: () -> Unit) {
                 if (p.secret == true) Icon(Icons.Rounded.Lock, "Секретный", tint = DS.colors.textTertiary, modifier = Modifier.padding(top = 3.dp).size(16.dp))
                 Text(p.name, style = MaterialTheme.typography.titleMedium, color = DS.colors.textPrimary, maxLines = 2,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (p.launchLinks.isNotEmpty()) PlatformIcons(p)
                 ProjectStatusBadge(p.status)
             }
             // Shared projects: whose it is / how many people see yours (web: under the title).
@@ -209,7 +210,8 @@ fun ProjectCard(p: Project, onOpen: () -> Unit) {
             if (p.tags.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(DSSpace.xs), verticalArrangement = Arrangement.spacedBy(DSSpace.xs)) { p.tags.forEach { TagChip(it) } }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(DSSpace.sm)) {
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(DSSpace.sm)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DSSpace.sm)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Идеи: ${prog.done}/${prog.total} выполнено", style = MaterialTheme.typography.bodySmall, color = DS.colors.textSecondary)
                     Row(horizontalArrangement = Arrangement.spacedBy(DSSpace.sm)) {
@@ -219,12 +221,7 @@ fun ProjectCard(p: Project, onOpen: () -> Unit) {
                 }
                 DSProgressBar(prog.percent / 100f)
             }
-            if (p.launchLinks.isNotEmpty()) {
-                HorizontalDivider(color = DS.colors.border)
-                Row(Modifier.fillMaxWidth().padding(top = 0.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    PlatformIcons(p)
-                    LaunchButton(p, compact = true)
-                }
+            if (p.launchLinks.isNotEmpty()) LaunchButton(p, compact = true, iconOnly = true)
             }
         }
     }

@@ -128,7 +128,8 @@ fun IdeasScreen(nav: Nav) {
 
     editing?.let { t ->
         val p = projects.firstOrNull { it.id == t.projectId }
-        IdeaEditSheet(t.projectId, t.idea.id, p?.columns ?: DEFAULT_STATUSES, readOnly = p?.canEdit != true, onDismiss = { editing = null })
+        IdeaEditSheet(t.projectId, t.idea.id, p?.columns ?: DEFAULT_STATUSES, readOnly = p?.canEdit != true, onDismiss = { editing = null },
+            onDelete = { editing = null; deleting = Target(t.projectId, it) })
     }
     deleting?.let { t ->
         ConfirmDialog("Удалить идею?", "«${t.idea.title}» будет удалена.", "Удалить идею",

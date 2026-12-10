@@ -12,6 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.rounded.ViewColumn
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
@@ -103,7 +107,10 @@ fun between(prev: Double?, next: Double?): Double = when {
 
 /* ---------------- toolbar ---------------- */
 
-/** List/board switch, sort (list) and filter chips (list) shared by the project screen and the Ideas screen. */
+/**
+ * One row (web IdeasToolbar): filter chips (list) or the overdue count (board) on the left, and one «Вид» menu on the right with
+ * layout, sort (list), "hide empty columns" (board) and [onColumns] ("Колонки и проценты…"). Shared by the project and Ideas screens.
+ */
 @Composable
 fun IdeasToolbar(
     /** Ideas with their project's columns. */
@@ -114,47 +121,58 @@ fun IdeasToolbar(
     allStatusChips: Boolean = false,
     /** false: the screen switches list/board itself (project tabs). */
     showLayout: Boolean = true,
+    onColumns: (() -> Unit)? = null,
 ) {
     val today = todayISO()
     fun count(f: IdeaFilter) = ideas.count { (i, cols) -> f.matches(i, cols, today) }
     // Column chips by name, in column order, merged across projects.
     val columnChips = ideas.map { it.second }.distinct().flatten().distinctBy { IdeaFilter.ofName(it.name).key }
     val overdue = count(IdeaFilter.Overdue)
-    Column(verticalArrangement = Arrangement.spacedBy(DSSpace.md)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            if (showLayout) DSSegmentedControl(listOf(IdeaLayout.List to "Список", IdeaLayout.Board to "Доска"), layout, onLayout, Modifier.widthIn(max = 220.dp))
-            else Spacer(Modifier.weight(1f))
+    val settings by App.instance.settings.state.collectAsStateWithLifecycle()
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DSSpace.sm)) {
+        Box(Modifier.weight(1f)) {
             if (layout == IdeaLayout.List) {
-                var open by remember { mutableStateOf(false) }
-                Box {
-                    tj.jasurbek.projectlib.ui.designsystem.DSButton(
-                        sort.label, { open = true }, variant = tj.jasurbek.projectlib.ui.designsystem.DSButtonVariant.Ghost,
-                        size = tj.jasurbek.projectlib.ui.designsystem.DSButtonSize.Sm, leadingIcon = Icons.AutoMirrored.Rounded.Sort,
-                    )
-                    GlassDropdown(expanded = open, onDismissRequest = { open = false }, shape = MaterialTheme.shapes.medium) {
-                        IdeaSort.entries.forEach { s ->
-                            DropdownMenuItem(
-                                text = { Text(s.label) },
-                                trailingIcon = if (s == sort) ({ Icon(Icons.Rounded.Check, null, tint = DS.colors.accentText) }) else null,
-                                onClick = { open = false; onSort(s) },
-                            )
-                        }
+                ChipRow {
+                    CountChip("Открытые", filter == IdeaFilter.Open) { onFilter(IdeaFilter.Open) }
+                    CountChip("Все", filter == IdeaFilter.All) { onFilter(IdeaFilter.All) }
+                    if (overdue > 0) CountChip("Просрочено", filter == IdeaFilter.Overdue, overdue, danger = true) { onFilter(IdeaFilter.Overdue) }
+                    columnChips.filter { allStatusChips || count(IdeaFilter.ofName(it.name)) > 0 }.forEach { s ->
+                        val f = IdeaFilter.ofName(s.name)
+                        CountChip(s.label, filter == f, count(f)) { onFilter(f) }
                     }
                 }
+            } else if (overdue > 0) {
+                Text("Просрочено: $overdue", style = MaterialTheme.typography.bodySmall, color = DS.colors.danger)
             }
         }
-        if (layout == IdeaLayout.List) {
-            ChipRow {
-                CountChip("Открытые", filter == IdeaFilter.Open) { onFilter(IdeaFilter.Open) }
-                CountChip("Все", filter == IdeaFilter.All) { onFilter(IdeaFilter.All) }
-                if (overdue > 0) CountChip("Просрочено", filter == IdeaFilter.Overdue, overdue, danger = true) { onFilter(IdeaFilter.Overdue) }
-                columnChips.filter { allStatusChips || count(IdeaFilter.ofName(it.name)) > 0 }.forEach { s ->
-                    val f = IdeaFilter.ofName(s.name)
-                    CountChip(s.label, filter == f, count(f)) { onFilter(f) }
+        var open by remember { mutableStateOf(false) }
+        Box {
+            tj.jasurbek.projectlib.ui.designsystem.DSButton(
+                "Вид", { open = true }, variant = tj.jasurbek.projectlib.ui.designsystem.DSButtonVariant.Ghost,
+                size = tj.jasurbek.projectlib.ui.designsystem.DSButtonSize.Sm, leadingIcon = Icons.Rounded.Tune,
+            )
+            GlassDropdown(expanded = open, onDismissRequest = { open = false }, shape = MaterialTheme.shapes.medium) {
+                fun check(on: Boolean): (@Composable () -> Unit)? = if (on) ({ Icon(Icons.Rounded.Check, null, tint = DS.colors.accentText) }) else null
+                if (showLayout) {
+                    DropdownMenuItem(text = { Text("Список") }, trailingIcon = check(layout == IdeaLayout.List), onClick = { open = false; onLayout(IdeaLayout.List) })
+                    DropdownMenuItem(text = { Text("Доска") }, trailingIcon = check(layout == IdeaLayout.Board), onClick = { open = false; onLayout(IdeaLayout.Board) })
+                }
+                if (layout == IdeaLayout.List) {
+                    if (showLayout) HorizontalDivider(color = DS.colors.border)
+                    IdeaSort.entries.forEach { s ->
+                        DropdownMenuItem(text = { Text(s.label) }, trailingIcon = check(s == sort), onClick = { open = false; onSort(s) })
+                    }
+                } else {
+                    if (showLayout) HorizontalDivider(color = DS.colors.border)
+                    DropdownMenuItem(text = { Text("Скрыть пустые колонки") }, trailingIcon = check(settings.hideEmptyColumns),
+                        onClick = { open = false; App.instance.settings.setHideEmptyColumns(!settings.hideEmptyColumns) })
+                }
+                if (onColumns != null) {
+                    HorizontalDivider(color = DS.colors.border)
+                    DropdownMenuItem(text = { Text("Колонки и проценты…") }, leadingIcon = { Icon(Icons.Rounded.ViewColumn, null) },
+                        onClick = { open = false; onColumns() })
                 }
             }
-        } else if (overdue > 0) {
-            Text("Просрочено: $overdue", style = MaterialTheme.typography.bodySmall, color = DS.colors.danger)
         }
     }
 }

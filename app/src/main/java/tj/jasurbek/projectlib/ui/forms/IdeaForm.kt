@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
@@ -97,7 +98,7 @@ fun IdeaFormSheet(
  * typing stops and when the sheet closes, the rest at once. An empty title is never saved. [readOnly]: shown, not saved.
  */
 @Composable
-fun IdeaEditSheet(projectId: String, ideaId: String, columns: List<StatusDef>, readOnly: Boolean, onDismiss: () -> Unit) {
+fun IdeaEditSheet(projectId: String, ideaId: String, columns: List<StatusDef>, readOnly: Boolean, onDismiss: () -> Unit, onDelete: ((Idea) -> Unit)? = null) {
     val repo = App.instance.repo
     val projects by repo.shownProjects.collectAsStateWithLifecycle()
     val idea = projects.find { it.id == projectId }?.ideas?.find { it.id == ideaId }
@@ -122,6 +123,11 @@ fun IdeaEditSheet(projectId: String, ideaId: String, columns: List<StatusDef>, r
             idea.attachments ?: emptyList(), { a -> save { it.copy(attachments = a) } }, columns,
         )
         if (!readOnly) Text("Изменения сохраняются автоматически", style = MaterialTheme.typography.bodySmall, color = DS.colors.textTertiary)
+        if (!readOnly && onDelete != null) {
+            tj.jasurbek.projectlib.ui.designsystem.DSButton("Удалить идею", { onDelete(idea) },
+                variant = tj.jasurbek.projectlib.ui.designsystem.DSButtonVariant.Ghost, size = tj.jasurbek.projectlib.ui.designsystem.DSButtonSize.Sm,
+                leadingIcon = Icons.Rounded.Delete)
+        }
     }
 }
 

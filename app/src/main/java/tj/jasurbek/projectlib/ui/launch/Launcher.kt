@@ -235,7 +235,7 @@ fun qrBitmap(text: String, size: Int): Bitmap {
  * [link] = one link only (link row); otherwise all launchable links of the project (project card).
  */
 @Composable
-fun LaunchButton(project: Project, link: Link? = null, compact: Boolean = false) {
+fun LaunchButton(project: Project, link: Link? = null, compact: Boolean = false, iconOnly: Boolean = false) {
     val launcher = LocalLauncher.current
     val options = if (link != null) linkOptions(link) else projectOptions(project)
     if (options.isEmpty()) {
@@ -243,6 +243,13 @@ fun LaunchButton(project: Project, link: Link? = null, compact: Boolean = false)
         return
     }
     val best = options.first()
+    // Project cards: one small icon so the card itself stays the big tap target (web: LaunchButton iconOnly).
+    if (iconOnly) {
+        tj.jasurbek.projectlib.ui.common.ContentIconButton(MODE_ICON.getValue(best.mode), "${best.mode.button}: ${best.link.label}", DS.colors.accentText) {
+            launcher.launch(project, best)
+        }
+        return
+    }
     var menu by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DSSpace.xs)) {
         DSButton(

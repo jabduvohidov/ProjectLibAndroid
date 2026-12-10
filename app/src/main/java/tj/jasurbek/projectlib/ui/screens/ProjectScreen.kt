@@ -46,6 +46,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import tj.jasurbek.projectlib.App
 import tj.jasurbek.projectlib.data.Access
+import tj.jasurbek.projectlib.data.Priority
+import tj.jasurbek.projectlib.data.Repository
+import tj.jasurbek.projectlib.data.parseQuick
 import tj.jasurbek.projectlib.data.Idea
 import tj.jasurbek.projectlib.data.IdeaLayout
 import tj.jasurbek.projectlib.data.Link
@@ -256,10 +259,10 @@ fun ProjectScreen(id: String, nav: Nav) {
                 }
             }
         } else {
-        if (project.ideas.isNotEmpty() && settings.ideaLayout == IdeaLayout.List) item(key = "ideas-toolbar") {
+        if (project.ideas.isNotEmpty()) item(key = "ideas-toolbar") {
             IdeasToolbar(
                 project.ideas.map { it to columns }, settings.ideaLayout, app.settings::setIdeaLayout, settings.ideaSort, app.settings::setIdeaSort,
-                filter, { filter = it }, showLayout = false,
+                filter, { filter = it }, showLayout = false, onColumns = if (canEdit) ({ configuring = true }) else null,
             )
         }
         when {
@@ -276,6 +279,10 @@ fun ProjectScreen(id: String, nav: Nav) {
                     projectBoard(project),
                     onEdit = { openIdea = it.idea.id },
                     onAdd = if (canEdit) ({ ideaDialog = IdeaDialog(it, project.id) }) else null,
+                    onQuickAdd = if (canEdit) ({ status, text ->
+                        val q = parseQuick(text)
+                        repo.addIdea(project.id, Repository.IdeaInput(q.title, "", status, q.priority ?: Priority.None, q.dueDate ?: "", emptyList()))
+                    }) else null,
                     onConfigure = if (canEdit) ({ configuring = true }) else null,
                 )
             }
@@ -307,7 +314,7 @@ fun ProjectScreen(id: String, nav: Nav) {
         })
     }
     openIdea?.let { ideaId ->
-        IdeaEditSheet(project.id, ideaId, project.columns, readOnly = !canEdit, onDismiss = { openIdea = null })
+        IdeaEditSheet(project.id, ideaId, project.columns, readOnly = !canEdit, onDismiss = { openIdea = null }, onDelete = { openIdea = null; ideaToDelete = it })
     }
     if (confirmDelete) {
         ConfirmDialog(
