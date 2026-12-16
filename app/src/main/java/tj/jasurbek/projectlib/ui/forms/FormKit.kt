@@ -69,11 +69,10 @@ fun FormSheet(
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     fun close() = scope.launch { state.hide() }.invokeOnCompletion { onDismiss() }
-    // Glass sheet (design system: sheets live on the glass layer): the system blurs the screen behind the sheet's
-    // window, the panel is translucent `glassStrong`; fields and chips inside stay solid. Solid `bg` when glass is off.
+    // A solid sheet (surface panel, no blur behind): glass stays on the navigation layer.
     ModalBottomSheet(
         onDismissRequest = onDismiss, sheetState = state,
-        containerColor = if (tj.jasurbek.projectlib.ui.common.glassOn) DS.colors.glassStrong else DS.colors.bg,
+        containerColor = DS.colors.surface,
         shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         tonalElevation = 0.dp, scrimColor = DS.colors.overlay.copy(alpha = 0.25f),
         dragHandle = {
@@ -82,7 +81,6 @@ fun FormSheet(
             }
         },
     ) {
-        tj.jasurbek.projectlib.ui.common.DialogGlass()
         tj.jasurbek.projectlib.ui.common.NoGlassMenuHost {
         Column(Modifier.fillMaxWidth().imePadding()) {
             Text(title, style = MaterialTheme.typography.headlineSmall, color = DS.colors.textPrimary, modifier = Modifier.padding(horizontal = DSSpace.xl))

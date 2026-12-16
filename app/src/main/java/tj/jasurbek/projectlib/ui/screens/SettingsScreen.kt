@@ -139,22 +139,6 @@ fun SettingsScreen(nav: Nav) {
                             ),
                         )
                     }
-                    Spacer(Modifier.height(DSSpace.md))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DSSpace.md)) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Стеклянные кнопки в контенте", style = MaterialTheme.typography.bodyLarge, color = DS.colors.textPrimary)
-                            Text("Кнопки, чипы и переключатели внутри карточек. Дизайн-система оставляет их сплошными.",
-                                style = MaterialTheme.typography.bodySmall, color = DS.colors.textSecondary)
-                        }
-                        androidx.compose.material3.Switch(
-                            checked = settings.contentGlass && settings.glass && device.enabled, enabled = settings.glass && device.enabled,
-                            onCheckedChange = app.settings::setContentGlass,
-                            colors = androidx.compose.material3.SwitchDefaults.colors(
-                                checkedTrackColor = DS.colors.accent, checkedThumbColor = DS.colors.textOnAccent,
-                                uncheckedTrackColor = DS.colors.fill, uncheckedThumbColor = DS.colors.surfaceRaised, uncheckedBorderColor = DS.colors.borderStrong,
-                            ),
-                        )
-                    }
                 }
             }
         }

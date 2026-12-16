@@ -1,7 +1,5 @@
 package tj.jasurbek.projectlib.ui.common
 
-import android.os.Build
-import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -43,6 +41,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import dev.chrisbanes.haze.blur.hazeBlur
@@ -55,60 +55,32 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogWindowProvider
 import tj.jasurbek.projectlib.ui.designsystem.DS
 import tj.jasurbek.projectlib.ui.designsystem.DSMotion
 import tj.jasurbek.projectlib.ui.designsystem.DSSpace
 import tj.jasurbek.projectlib.ui.designsystem.glass.LocalDSGlass
-import tj.jasurbek.projectlib.ui.designsystem.glass.dsGlass
-import tj.jasurbek.projectlib.ui.designsystem.glass.dsGlassLook
-import tj.jasurbek.projectlib.ui.designsystem.glass.dsGlassPress
 import androidx.compose.foundation.clickable
 import tj.jasurbek.projectlib.ui.designsystem.glass.rememberReduceMotion
 
 /*
- * Liquid Glass for the whole navigation / control layer (universal-design-system, Android glass mode).
- * Haze glass only sees content of its own window, so:
- *  - menus are drawn in the app window (GlassMenuLayer at the root), anchored to the control that opened them;
- *  - dialogs and sheets live in separate windows: they get Android 12+ system blur behind the window
- *    (DialogGlass) and a translucent `glassStrong` panel — the same material, rendered by the system.
- * Content (cards, lists, fields) stays solid — glass never goes on content.
+ * Glass only on the navigation layer, as in Karavan: the top bar's round buttons, the tab bar, «Наверх».
+ * Everything else is solid, like Telegram: content controls, dialogs, sheets, menus and toasts.
+ * Menus are drawn in the app window (GlassMenuLayer at the root), anchored to the control that opened them.
  */
 
 /** Is glass rendering on right now (device can afford it and the setting is on)? */
 val glassOn: Boolean
     @Composable get() = LocalDSGlass.current?.enabled == true
 
-/** Panel color for glass sheets and dialogs: translucent over system blur, solid when glass is off. */
+/** Panel color of sheets and dialogs: solid, like Telegram and Karavan (glass stays on the navigation layer). */
 val glassPanelColor: Color
-    @Composable get() = if (glassOn) DS.colors.glassStrong else DS.colors.surface
+    @Composable get() = DS.colors.surface
 
 /** Sheet / dialog shape (28, design system `sheet` radius). */
 val SheetShape: Shape = RoundedCornerShape(28.dp)
-
-/**
- * Put inside the content of a Dialog / AlertDialog / ModalBottomSheet: blurs everything behind its window
- * (Android 12+ cross-window blur) and lightens the dim so the blur reads as glass. No-op when glass is off.
- */
-@Composable
-fun DialogGlass(blurRadius: androidx.compose.ui.unit.Dp = 28.dp, dim: Float = 0.18f) {
-    val view = LocalView.current
-    val on = glassOn
-    val px = with(LocalDensity.current) { blurRadius.roundToPx() }
-    DisposableEffect(view, on) {
-        val window = (view.parent as? DialogWindowProvider)?.window
-        if (on && window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-            window.attributes = window.attributes.apply { blurBehindRadius = px }
-            window.setDimAmount(dim)
-        }
-        onDispose {}
-    }
-}
 
 /** AlertDialog on glass (same slots as Material's). Confirm / dismiss buttons are the caller's DSButtons. */
 @Composable
@@ -129,7 +101,7 @@ fun GlassAlertDialog(
         dismissButton = dismissButton,
         title = title,
         // Menus inside the dialog open in the dialog's own window (the app-window glass layer would be behind it).
-        text = { DialogGlass(); NoGlassMenuHost { text?.invoke() } },
+        text = { NoGlassMenuHost { text?.invoke() } },
         shape = SheetShape,
         containerColor = glassPanelColor,
         tonalElevation = 0.dp,
@@ -216,7 +188,7 @@ fun BoxScope.GlassMenuLayer(host: GlassMenuHost) {
             Column(
                 Modifier
                     .widthIn(min = 200.dp, max = 300.dp)
-                    .dsGlass(RoundedCornerShape(24.dp), strong = true)
+                    .shadow(16.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(DS.colors.surfaceRaised)
                     .verticalScroll(rememberScrollState())
                     .padding(vertical = DSSpace.xs),
                 content = m.content,
@@ -247,12 +219,12 @@ fun BoxScope.GlassMenuLayer(host: GlassMenuHost) {
 
 /* ---------------------------------------------------------------- toast */
 
-/** Snackbar as a glass capsule (design system: toasts live on the glass layer). */
+/** Snackbar as a solid raised capsule. */
 @Composable
 fun GlassToastHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
     SnackbarHost(state, modifier) { data ->
         Row(
-            Modifier.padding(horizontal = DSSpace.lg).heightIn(min = 48.dp).dsGlass(CircleShape, strong = true)
+            Modifier.padding(horizontal = DSSpace.lg).heightIn(min = 48.dp).shadow(8.dp, CircleShape).clip(CircleShape).background(DS.colors.surfaceRaised)
                 .padding(horizontal = DSSpace.xl, vertical = DSSpace.md),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DSSpace.sm),
         ) {
@@ -266,24 +238,10 @@ fun GlassToastHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
 fun GlassIconButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit) =
     tj.jasurbek.projectlib.ui.designsystem.glass.DSGlassIconButton(icon, contentDescription, onClick)
 
-/**
- * Small icon button inside content (⋯ in a row, ⌄ next to "Запустить", "+" in a board column): a 40dp glass circle
- * when content glass is on, otherwise the plain Material icon button. Touch target stays ≥ 48dp.
- */
+/** Small icon button inside content (⋯ in a row, ⌄ next to "Запустить", "+" in a board column): a plain icon button, ≥ 48dp target. */
 @Composable
-fun ContentIconButton(icon: ImageVector, contentDescription: String, tint: Color = DS.colors.textSecondary, onClick: () -> Unit) {
-    if (!tj.jasurbek.projectlib.ui.designsystem.glass.LocalDSContentGlass.current) {
-        androidx.compose.material3.IconButton(onClick = onClick) { Icon(icon, contentDescription, tint = tint) }
-        return
-    }
-    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier.size(40.dp).dsGlassLook(CircleShape).dsGlassPress(maxLean = 10.dp)
-                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = contentDescription, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, contentDescription, tint = tint, modifier = Modifier.size(20.dp)) }
-    }
-}
+fun ContentIconButton(icon: ImageVector, contentDescription: String, tint: Color = DS.colors.textSecondary, onClick: () -> Unit) =
+    androidx.compose.material3.IconButton(onClick = onClick) { Icon(icon, contentDescription, tint = tint) }
 
 /* ---------------------------------------------------------------- scroll edges (iOS 27 scroll edge effect) */
 

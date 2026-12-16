@@ -22,7 +22,6 @@ import androidx.compose.runtime.mutableStateOf
 import tj.jasurbek.projectlib.ui.common.LocalGlassMenuHost
 import tj.jasurbek.projectlib.ui.common.NoGlassMenuHost
 import tj.jasurbek.projectlib.ui.designsystem.glass.DSGlassNavItem
-import tj.jasurbek.projectlib.ui.designsystem.glass.LocalDSContentGlass
 import tj.jasurbek.projectlib.ui.common.glassOn
 import tj.jasurbek.projectlib.ui.designsystem.glass.DSGlassNavigationBar
 import tj.jasurbek.projectlib.ui.designsystem.glass.DSGlassProvider
@@ -125,7 +124,7 @@ fun ProjectLibApp(app: App) {
         val signedOut = settings.serverUrl.isNotEmpty() && settings.session.isEmpty() && settings.token.isEmpty() && auth.status?.authRequired != false
         if ((!settings.onboarded || signedOut) && projects.isEmpty() && sync.pending == 0) {
             DSGlassProvider(rememberDSGlassAvailability(userOverride = if (settings.glass) null else false)) {
-                CompositionLocalProvider(LocalDSContentGlass provides (settings.contentGlass && glassOn)) { SetupScreen() }
+                SetupScreen()
             }
             return@CompositionLocalProvider
         }
@@ -156,7 +155,6 @@ fun ProjectLibApp(app: App) {
         // under it is solid, the navigation layer (tab bar, top buttons, FAB, menus, toasts) is glass.
         DSGlassProvider(rememberDSGlassAvailability(userOverride = if (settings.glass) null else false)) {
           CompositionLocalProvider(
-              LocalDSContentGlass provides (settings.contentGlass && glassOn),
               LocalGlassMenuHost provides menus,
               LocalShell provides ShellInfo(if (showTabs) TabBarSpace else 0.dp, if (showTabs) minimize.connection else null, if (showTabs) actionSlot else null),
           ) {
