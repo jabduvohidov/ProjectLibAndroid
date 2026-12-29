@@ -88,7 +88,7 @@ fun SettingsScreen(nav: Nav) {
         if (uri == null) return@rememberLauncherForActivityResult
         val json = repo.exportJson()
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) } } }
+            runCatching { withContext(Dispatchers.IO) { checkNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(json.toByteArray()) } } }
                 .onSuccess { toast("Файл с данными сохранён") }
                 .onFailure { toast("Не удалось сохранить файл") }
         }
@@ -178,6 +178,8 @@ fun SettingsScreen(nav: Nav) {
                 val me = auth.me
                 when {
                     signingIn || settings.serverUrl.isEmpty() || (me == null && !app.api.signedIn) -> Column(verticalArrangement = Arrangement.spacedBy(DSSpace.sm)) {
+                        if (sync.pending > 0 && settings.serverUrl.isNotEmpty()) DSBanner("Не отправлено изменений: ${sync.pending}", tone = DSTone.Warning,
+                            message = "При входе другим пользователем или на другой сервер они пропадут.")
                         CodeSignInForm(
                             initialServer = settings.serverUrl,
                             onCancel = if (app.api.signedIn) ({ signingIn = false }) else null,
@@ -250,7 +252,11 @@ fun SettingsScreen(nav: Nav) {
             if (auth.me != null) "Удалить все мои проекты?" else "Удалить все данные?",
             if (auth.me != null) "Ваши проекты и их идеи будут удалены на всех устройствах (и у тех, с кем вы ими поделились). Чужие проекты останутся. Сначала сделайте экспорт, если нужна копия."
             else "Все проекты и идеи будут удалены на всех устройствах после синхронизации. Сначала сделайте экспорт, если нужна копия.",
-            "Удалить все данные", onConfirm = { repo.clearAll(); toast("Данные удалены") }, onDismiss = { confirm = null },
+            "Удалить все данные", onConfirm = {
+                val kept = repo.lockedSecrets().size
+                repo.clearAll()
+                toast(if (kept > 0) "Данные удалены. Закрытые секретные проекты остались — сначала откройте их, чтобы удалить" else "Данные удалены")
+            }, onDismiss = { confirm = null },
         )
         "demo" -> ConfirmDialog(
             "Загрузить демо-данные?", "Текущие проекты и идеи будут заменены примерами.", "Заменить",

@@ -116,7 +116,9 @@ fun ProjectsScreen(nav: Nav) {
                     DSEmptyState(Icons.Rounded.CreateNewFolder, "Пока нет проектов",
                         if (canCreate) "Добавьте первый проект — потом к нему можно будет прикреплять идеи и ссылки." else "Здесь появятся проекты, которыми с вами поделятся.",
                         actionLabel = if (canCreate) "Добавить проект" else null, onAction = { creating = true })
-                    if (canCreate) {
+                    // Only when the server's data is known: otherwise "empty" may just mean "not loaded" (or locked),
+                    // and the examples would replace it.
+                    if (canCreate && (sync.everSynced || sync.state == SyncState.NotConfigured) && repo.projects.value.isEmpty()) {
                         Spacer(Modifier.height(DSSpace.sm))
                         DSButton("Загрузить примеры", { repo.resetToDemo(); toast("Демо-данные загружены") },
                             Modifier.align(Alignment.CenterHorizontally), variant = DSButtonVariant.Ghost, size = DSButtonSize.Sm)

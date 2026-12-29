@@ -193,7 +193,7 @@ fun IdeaRow(
     val closed = !idea.isOpenIn(columns)
     var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().then(if (readOnly) Modifier else Modifier.clickable(onClick = onEdit))
+        Modifier.fillMaxWidth().clickable(onClick = onEdit)
             .padding(start = DSSpace.lg, end = if (readOnly) DSSpace.lg else 0.dp, top = DSSpace.md, bottom = DSSpace.md),
         verticalAlignment = Alignment.Top,
     ) {

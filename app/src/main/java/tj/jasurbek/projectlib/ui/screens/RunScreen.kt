@@ -139,7 +139,7 @@ fun RunScreen(projectId: String, linkId: String, onBack: () -> Unit) {
                         webView = this
                     }
                 },
-                onRelease = { it.destroy() },
+                onRelease = { it.destroy(); webView = null; canGoBack = false },
             )
         }
     }

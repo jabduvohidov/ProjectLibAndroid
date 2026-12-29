@@ -55,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +66,7 @@ import androidx.compose.ui.draganddrop.mimeTypes
 import androidx.compose.ui.draganddrop.toAndroidDragEvent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -236,6 +237,7 @@ private fun HiddenColumns(cols: List<BoardCol>, onAdd: ((String) -> Unit)?, onDr
 @Composable
 private fun HiddenRow(col: BoardCol, onAdd: ((String) -> Unit)?, onDrop: (id: String, to: String) -> Unit) {
     var over by remember { mutableStateOf(false) }
+    val drop by rememberUpdatedState(onDrop) // the target is remembered, the board's data is not
     val target = remember(col.key) {
         object : DragAndDropTarget {
             override fun onEntered(event: DragAndDropEvent) { over = true }
@@ -244,7 +246,7 @@ private fun HiddenRow(col: BoardCol, onAdd: ((String) -> Unit)?, onDrop: (id: St
             override fun onDrop(event: DragAndDropEvent): Boolean {
                 over = false
                 val id = event.toAndroidDragEvent().clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() ?: return false
-                onDrop(id, col.key)
+                drop(id, col.key)
                 return true
             }
         }
@@ -283,6 +285,7 @@ private fun BoardColumn(
 ) {
     var over by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
+    val drop by rememberUpdatedState(onDrop) // the target is remembered, the board's data is not
     val target = remember(status.key) {
         object : DragAndDropTarget {
             override fun onEntered(event: DragAndDropEvent) { over = true }
@@ -292,7 +295,7 @@ private fun BoardColumn(
                 over = false
                 val e = event.toAndroidDragEvent()
                 val id = e.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() ?: return false
-                onDrop(id, e.y)
+                drop(id, e.y)
                 return true
             }
         }
@@ -325,7 +328,11 @@ private fun BoardColumn(
         }
         cards.forEach { item -> androidx.compose.runtime.key(item.projectId, item.idea.id) {
             BoardCard(item, all.filter { it.key != status.key }, onClick = { onEdit(item) }, onMove = { to -> onMove(item.idea.id, to) },
-                modifier = Modifier.onGloballyPositioned { c -> val b = c.boundsInRoot(); cardBounds[item.idea.id] = b.top..b.bottom })
+                modifier = Modifier.onGloballyPositioned { c ->
+                    // Not boundsInRoot(): it is clipped, cards scrolled off screen would all report 0.
+                    val top = c.positionInRoot().y
+                    cardBounds[item.idea.id] = top..(top + c.size.height)
+                })
         } }
     }
 }
@@ -372,8 +379,8 @@ private fun BoardCard(item: BoardItem, others: List<BoardCol>, onClick: () -> Un
         modifier.fillMaxWidth().clip(shape).background(DS.colors.surface).border(1.dp, DS.colors.border, shape)
             // One gesture detector for both: tap opens the idea, long press starts dragging it.
             // (A separate .clickable consumes the press and the long press never fires.)
-            // View-only projects: the card can't be opened for editing or moved.
-            .then(if (item.readOnly) Modifier else Modifier.dragAndDropSource(block = {
+            // View-only projects: the card opens for reading and can't be moved.
+            .then(if (item.readOnly) Modifier.clickable(onClick = onClick) else Modifier.dragAndDropSource(block = {
                 detectTapGestures(
                     onTap = { onClick() },
                     onLongPress = {

@@ -78,7 +78,9 @@ fun CodeSignInForm(initialServer: String, initialCode: String = "", onCancel: ((
                             app.api.checkServer(server, "") // fail here, not in the browser, if the address is wrong
                             app.startBrowserLogin(server)
                             CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, Uri.parse("$server/#/app-login"))
-                        } catch (e: HttpFailure) { error = explain(e) } finally { busy = false }
+                        } catch (e: HttpFailure) { error = explain(e)
+                        } catch (_: android.content.ActivityNotFoundException) { error = "На телефоне нет браузера. Войдите по коду из профиля."
+                        } finally { busy = false }
                     }
                 }, Modifier.fillMaxWidth(), size = DSButtonSize.Lg, leadingIcon = Icons.Rounded.Fingerprint,
                     loading = busy || browserBusy != null, enabled = url.isNotBlank())

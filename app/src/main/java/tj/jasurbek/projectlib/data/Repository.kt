@@ -64,7 +64,7 @@ fun uid(): String = buildString { repeat(20) { append(ID_CHARS[random.nextInt(ID
  *
  * All state changes happen on the main thread; network and disk work run on IO.
  */
-class Repository(context: Context, private val settings: Settings, val api: Api, secretLock: SecretLock) {
+class Repository(context: Context, private val settings: Settings, val api: Api, private val secretLock: SecretLock) {
     @Serializable
     private data class Persisted(val base: List<Project> = emptyList(), val outbox: List<Op> = emptyList(), val lastRev: Long = 0)
 
@@ -106,9 +106,12 @@ class Repository(context: Context, private val settings: Settings, val api: Api,
     init {
         scope.launch(Dispatchers.IO) {
             for (p in writes) {
-                val tmp = File(file.parentFile, file.name + ".tmp")
-                tmp.writeText(AppJson.encodeToString(Persisted.serializer(), p))
-                tmp.renameTo(file)
+                // A full disk must not crash the app or stop later saves.
+                runCatching {
+                    val tmp = File(file.parentFile, file.name + ".tmp")
+                    tmp.writeText(AppJson.encodeToString(Persisted.serializer(), p))
+                    check(tmp.renameTo(file))
+                }.onFailure { _notices.tryEmit("Не удалось сохранить данные на телефоне — проверьте свободное место") }
             }
         }
     }
@@ -227,13 +230,14 @@ class Repository(context: Context, private val settings: Settings, val api: Api,
 
     /* ---------------- data management ---------------- */
 
+    /** Secret projects are included only while unlocked. */
     fun exportJson(): String {
         val obj = JsonObject(
             mapOf(
                 "app" to AppJson.parseToJsonElement("\"ProjectLib\""),
                 "version" to AppJson.parseToJsonElement("2"),
                 "exportedAt" to AppJson.parseToJsonElement("\"${java.time.Instant.now()}\""),
-                "projects" to AppJson.encodeToJsonElement(ListSerializer(Project.serializer()), _projects.value),
+                "projects" to AppJson.encodeToJsonElement(ListSerializer(Project.serializer()), SecretLock.visible(_projects.value, secretLock.unlocked.value)),
             )
         )
         return kotlinx.serialization.json.Json { prettyPrint = true; explicitNulls = false }.encodeToString(JsonObject.serializer(), obj)
@@ -249,11 +253,22 @@ class Repository(context: Context, private val settings: Settings, val api: Api,
         }
         val valid = list.mapNotNull { runCatching { AppJson.decodeFromJsonElement<Project>(it) }.getOrNull() }
         if (valid.isEmpty()) throw IllegalArgumentException("Не найдено ни одного корректного проекта")
-        replaceAll(valid)
-        return valid.size
+        // An export also has the projects shared with you: they are already here and would come back as your own copies.
+        val shared = _projects.value.filter { !it.isOwn }.map { it.id }.toSet()
+        val own = valid.filter { it.id !in shared }.distinctBy { it.id }.map { it.copy(access = null, ownerId = null, shares = null) }
+        if (own.isEmpty()) throw IllegalArgumentException("В файле только проекты, которыми с вами поделились")
+        replaceAll(own)
+        return own.size
     }
 
-    private fun replaceAll(projects: List<Project>) = enqueue(Op.ReplaceAll(uid(), System.currentTimeMillis(), projects))
+    /** Own secret projects that are locked right now: "replace all" must not destroy what the user can't see. */
+    fun lockedSecrets(): List<Project> =
+        if (secretLock.unlocked.value) emptyList() else _projects.value.filter { it.secret == true && it.isOwn }
+
+    private fun replaceAll(projects: List<Project>) {
+        val ids = projects.map { it.id }.toSet()
+        enqueue(Op.ReplaceAll(uid(), System.currentTimeMillis(), projects + lockedSecrets().filter { it.id !in ids }))
+    }
     fun resetToDemo() = replaceAll(demoProjects())
     fun clearAll() = replaceAll(emptyList())
 
@@ -297,6 +312,7 @@ class Repository(context: Context, private val settings: Settings, val api: Api,
         if (inflight) { again = true; return }
         inflight = true
         setStatus(SyncState.Syncing)
+        val started = generation
         syncJob = scope.launch {
             try {
                 do {
@@ -327,6 +343,7 @@ class Repository(context: Context, private val settings: Settings, val api: Api,
             } catch (e: HttpFailure) {
                 if (e.status == 401) {
                     setStatus(SyncState.Unauthorized, "Нужно войти: изменения сохраняются на телефоне и отправятся после входа")
+                    if (again) scheduleSync(0) // signed in while this request was on its way
                 } else {
                     val offline = e.status in listOf(0, 502, 503, 504)
                     setStatus(if (offline) SyncState.Offline else SyncState.Error, e.message)
@@ -337,7 +354,8 @@ class Repository(context: Context, private val settings: Settings, val api: Api,
                 setStatus(SyncState.Error, e.message)
                 scheduleSync(backoff[minOf(failures++, backoff.lastIndex)])
             } finally {
-                inflight = false
+                // Cancelled by clearLocalData: a newer sync may already be running.
+                if (started == generation) inflight = false
             }
         }
     }

@@ -35,7 +35,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +49,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import tj.jasurbek.projectlib.ui.common.LocalToast
 import coil3.compose.SubcomposeAsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -121,10 +126,12 @@ fun AttachmentThumbs(items: List<Attachment>, max: Int = 4, size: Dp = 56.dp) {
 /** Full-screen viewer with previous / next by tapping the image sides. */
 @Composable
 fun AttachmentViewer(items: List<Attachment>, start: Int, onClose: () -> Unit) {
-    var index by remember { mutableIntStateOf(start.coerceIn(0, items.lastIndex)) }
+    if (items.isEmpty()) { LaunchedEffect(Unit) { onClose() }; return }
+    var picked by remember { mutableIntStateOf(start) }
+    val index = picked.coerceIn(0, items.lastIndex) // another device may remove images meanwhile
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            AttachmentImage(items[index], Modifier.fillMaxSize().clickable { index = (index + 1) % items.size }, ContentScale.Fit)
+            AttachmentImage(items[index], Modifier.fillMaxSize().clickable { picked = (index + 1) % items.size }, ContentScale.Fit)
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(DSSpace.sm), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(horizontal = DSSpace.sm)) {
                     Text(items[index].name, style = MaterialTheme.typography.bodyMedium, color = Color.White, maxLines = 1)
@@ -139,20 +146,26 @@ fun AttachmentViewer(items: List<Attachment>, start: Int, onClose: () -> Unit) {
 /** Attachments in the idea form: thumbnails with remove buttons + "add images" (photo picker → upload). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AttachmentEditor(value: List<Attachment>, onChange: (List<Attachment>) -> Unit) {
+fun AttachmentEditor(
+    value: List<Attachment>,
+    /** Applies a change to the latest list (uploads finish at any time, also after the sheet closed). */
+    onChange: ((List<Attachment>) -> List<Attachment>) -> Unit,
+    /** Uploads in progress. */
+    uploads: MutableIntState = remember { mutableIntStateOf(0) },
+) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var uploading by remember { mutableIntStateOf(0) }
+    val toast = LocalToast.current
+    // Not the sheet's scope: closing it must not drop an image that is still uploading.
+    val scope = ProcessLifecycleOwner.get().lifecycleScope
+    var uploading by uploads
     var error by remember { mutableStateOf<String?>(null) }
     var viewing by remember { mutableStateOf<Int?>(null) }
-    // Uploads finish asynchronously: always append to the latest list.
-    val current = remember { mutableStateOf(value) }
-    current.value = value
+    val count by rememberUpdatedState(value.size)
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_FILES)) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         error = null
-        val room = MAX_FILES - current.value.size
+        val room = (MAX_FILES - count - uploading).coerceAtLeast(0)
         if (uris.size > room) error = "Не больше $MAX_FILES вложений на идею"
         uris.take(room).forEach { uri ->
             uploading++
@@ -160,9 +173,10 @@ fun AttachmentEditor(value: List<Attachment>, onChange: (List<Attachment>) -> Un
                 try {
                     val file = withContext(Dispatchers.IO) { readPickedImage(context, uri) }
                     val a = App.instance.repo.upload(file.bytes, file.type, file.name)
-                    if (current.value.none { it.id == a.id }) onChange(current.value + a)
+                    onChange { list -> if (list.any { it.id == a.id }) list else list + a }
                 } catch (e: Exception) {
                     error = e.message ?: "Не удалось загрузить"
+                    toast(error!!) // seen if the sheet is already closed
                 } finally {
                     uploading--
                 }
@@ -179,7 +193,7 @@ fun AttachmentEditor(value: List<Attachment>, onChange: (List<Attachment>) -> Un
                         AttachmentImage(a, Modifier.size(80.dp).clip(MaterialTheme.shapes.medium).border(1.dp, DS.colors.border, MaterialTheme.shapes.medium).clickable { viewing = i })
                         Box(
                             Modifier.align(Alignment.TopEnd).padding(4.dp).size(24.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f))
-                                .clickable { onChange(value.filter { it.id != a.id }) },
+                                .clickable { onChange { list -> list.filter { it.id != a.id } } },
                             contentAlignment = Alignment.Center,
                         ) { Icon(Icons.Rounded.Close, "Убрать «${a.name}»", tint = Color.White, modifier = Modifier.size(16.dp)) }
                     }

@@ -53,7 +53,8 @@ fun SetupScreen() {
             val pair by app.pendingPair.collectAsStateWithLifecycle()
             // After a sign-out the server is still known: prefill it.
             val known = app.settings.current.serverUrl
-            CodeSignInForm(initialServer = pair?.first?.ifEmpty { known } ?: known, initialCode = pair?.second ?: "", onDone = { app.pendingPair.value = null })
+            CodeSignInForm(initialServer = pair?.first?.ifEmpty { known } ?: known, initialCode = pair?.second ?: "",
+                onCancel = if (pair != null) ({ app.pendingPair.value = null }) else null, onDone = { app.pendingPair.value = null })
             TokenSignInToggle(initialUrl = known, onSaved = {})
             DSButton("Продолжить без сервера", { app.settings.skipSetup(); app.repo.syncNow() }, variant = DSButtonVariant.Ghost)
         }

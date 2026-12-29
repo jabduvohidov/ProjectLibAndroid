@@ -9,6 +9,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tj.jasurbek.projectlib.data.Access
 import tj.jasurbek.projectlib.data.AppJson
 import tj.jasurbek.projectlib.data.IDEA_FIELDS
 import tj.jasurbek.projectlib.data.Idea
@@ -31,6 +32,18 @@ import tj.jasurbek.projectlib.data.progress
 class SyncProtocolTest {
     private val idea = Idea("i1", "Тёмная тема", createdAt = 1000, updatedAt = 1000)
     private val project = Project("p1", "ProjectLib", links = listOf(Link("l1", "Сайт", "https://example.com", LinkKind.Web)), ideas = listOf(idea), createdAt = 1000, updatedAt = 1000)
+
+    @Test fun absentAndEmptyFieldsAreNoChange() {
+        assertNull(diffFields(idea, idea.copy(dueDate = "", attachments = emptyList()), IDEA_FIELDS))
+        val due = idea.copy(dueDate = "2026-12-30")
+        assertEquals("", diffFields(due, due.copy(dueDate = ""), IDEA_FIELDS)!!["dueDate"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun replaceAllNeverDoublesASharedProject() {
+        val shared = project.copy(id = "s", access = Access.View)
+        val next = applyOps(listOf(project, shared), listOf(Op.ReplaceAll("o", 3000, listOf(project, project, shared))))
+        assertEquals(listOf("p1", "s"), next.map { it.id })
+    }
 
     @Test fun opsSerializeWithTypeDiscriminatorAndWireNames() {
         val json = AppJson.encodeToJsonElement(SyncRequest.serializer(), SyncRequest(5, listOf(Op.ProjectPut("o1", 2000, project)))).jsonObject

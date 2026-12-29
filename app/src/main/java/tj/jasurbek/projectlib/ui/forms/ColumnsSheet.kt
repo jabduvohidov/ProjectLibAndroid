@@ -78,7 +78,7 @@ private val TONE_LABEL = mapOf(
 
 /** A column while editing: the percent stays text so the field can be empty mid-typing. */
 private data class ColDraft(val id: String, val name: String, val tone: StatusTone, val percent: String, val excluded: Boolean) {
-    fun toDef() = StatusDef(id, name.trim(), tone, percent.toIntOrNull() ?: 0, if (excluded) true else null)
+    fun toDef() = StatusDef(id, name.trim(), tone, percent.toIntOrNull()?.coerceIn(0, 100) ?: 0, if (excluded) true else null)
 }
 
 private fun StatusDef.toDraft() = ColDraft(id, name, tone, percent.toString(), excluded == true)
@@ -101,6 +101,7 @@ fun ColumnsSheet(project: Project, onDismiss: () -> Unit) {
     var templateError by remember { mutableStateOf<String?>(null) }
     var picked by remember { mutableStateOf(STANDARD_TEMPLATE.id) }
     var saveName by remember { mutableStateOf<String?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
 
     LaunchedEffect(reload) {
@@ -131,7 +132,7 @@ fun ColumnsSheet(project: Project, onDismiss: () -> Unit) {
             when {
                 n.isEmpty() -> errors[s.id] = "Введите название"
                 columnKey(n) in seen -> errors[s.id] = "Такое название уже есть"
-                p == null || p !in 0..100 -> errors[s.id] = "Процент — от 0 до 100"
+                !s.excluded && (p == null || p !in 0..100) -> errors[s.id] = "Процент — от 0 до 100"
             }
             seen += columnKey(n)
         }
@@ -141,8 +142,14 @@ fun ColumnsSheet(project: Project, onDismiss: () -> Unit) {
     val all = listOf(STANDARD_TEMPLATE) + (templates ?: emptyList())
     val pickedTemplate = all.firstOrNull { it.id == picked }
 
-    FormSheet("Колонки и проценты", "Сохранить", onDismiss, onSubmit = {
+    FormSheet("Колонки и проценты", "Сохранить", onDismiss, error = failure, onSubmit = {
+        failure = null
         if (!validate()) return@FormSheet false
+        // Saving this draft would delete a column added elsewhere and move its ideas.
+        if (project.columns != original) {
+            failure = "Колонки тем временем изменились на другом устройстве. Закройте окно и откройте его снова"
+            return@FormSheet false
+        }
         val cols = draft.map { it.toDef() }
         val targets = removed.mapNotNull { old -> targetFor(old)?.let { old.id to it } }.toMap()
         val moved = app.repo.saveColumns(project.id, cols, targets)
@@ -262,8 +269,8 @@ fun ColumnsSheet(project: Project, onDismiss: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall, color = DS.colors.textTertiary, modifier = Modifier.weight(1f))
                     if (t.canDelete) IconButton(onClick = {
                         scope.launch {
-                            try { app.api.deleteTemplate(t.id); toast("Шаблон «${t.name}» удалён"); picked = STANDARD_TEMPLATE.id; reload++ }
-                            catch (e: Exception) { toast(e.message ?: "Ошибка") }
+                            try { app.api.deleteTemplate(t.id); toast("Шаблон «${t.name}» удалён"); failure = null; picked = STANDARD_TEMPLATE.id; reload++ }
+                            catch (e: Exception) { failure = e.message ?: "Ошибка" }
                         }
                     }) { Icon(Icons.Rounded.Delete, "Удалить шаблон «${t.name}»", tint = DS.colors.danger) }
                 }
@@ -280,8 +287,8 @@ fun ColumnsSheet(project: Project, onDismiss: () -> Unit) {
                         scope.launch {
                             try {
                                 app.api.createTemplate(name.trim(), draft.map { it.toDef() })
-                                toast("Шаблон «${name.trim()}» сохранён"); saveName = null; reload++
-                            } catch (e: Exception) { toast(e.message ?: "Ошибка") }
+                                toast("Шаблон «${name.trim()}» сохранён"); failure = null; saveName = null; reload++
+                            } catch (e: Exception) { failure = e.message ?: "Ошибка" }
                         }
                     }, variant = DSButtonVariant.Outline, enabled = name.isNotBlank())
                     DSButton("Отмена", { saveName = null }, variant = DSButtonVariant.Ghost)

@@ -64,10 +64,14 @@ fun FormSheet(
     submitLabel: String?,
     onDismiss: () -> Unit,
     onSubmit: () -> Boolean = { true },
+    submitEnabled: Boolean = true,
+    /** Shown above the buttons (a toast would be behind the sheet). */
+    error: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) } // a second tap during the hide animation must not submit again
     fun close() = scope.launch { state.hide() }.invokeOnCompletion { onDismiss() }
     // A solid sheet (surface panel, no blur behind): glass stays on the navigation layer.
     ModalBottomSheet(
@@ -90,6 +94,7 @@ fun FormSheet(
                 verticalArrangement = Arrangement.spacedBy(DSSpace.lg), content = content,
             )
             HorizontalDivider(Modifier.padding(top = DSSpace.lg), color = DS.colors.border)
+            if (error != null) Box(Modifier.padding(start = DSSpace.xl, end = DSSpace.xl, top = DSSpace.md)) { ErrorText(error) }
             Row(
                 Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = DSSpace.xl, vertical = DSSpace.md),
                 horizontalArrangement = Arrangement.spacedBy(DSSpace.sm),
@@ -97,7 +102,7 @@ fun FormSheet(
                 if (submitLabel == null) DSButton("Готово", { close() }, Modifier.weight(1f), variant = DSButtonVariant.Secondary)
                 else {
                     DSButton("Отмена", { close() }, Modifier.weight(1f), variant = DSButtonVariant.Secondary)
-                    DSButton(submitLabel, { if (onSubmit()) close() }, Modifier.weight(1f))
+                    DSButton(submitLabel, { if (!closing && onSubmit()) { closing = true; close() } }, Modifier.weight(1f), enabled = submitEnabled)
                 }
             }
         }
@@ -112,7 +117,7 @@ fun TextArea(label: String, value: String, onChange: (String) -> Unit, placehold
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DSSpace.sm)) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
         OutlinedTextField(
-            value = value, onValueChange = { onChange(it.take(maxLength)) },
+            value = value, onValueChange = { onChange(it.take(maxOf(maxLength, value.length))) },
             modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
             placeholder = { Text(placeholder, color = c.textTertiary) },
             isError = error != null,

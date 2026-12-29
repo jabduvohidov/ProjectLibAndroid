@@ -146,7 +146,7 @@ fun LinkEditor(draft: LinkDraft, errors: LinkErrors?, onChange: (LinkDraft) -> U
                 colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = DS.colors.dangerSubtle, contentColor = DS.colors.danger),
             ) { Icon(Icons.Rounded.Delete, "Удалить ссылку") }
         }
-        DSTextField("Название", draft.label, { onChange(draft.copy(label = it)) }, placeholder = draft.kind.label)
+        DSTextField("Название", draft.label, { onChange(draft.copy(label = it.take(120))) }, placeholder = draft.kind.label)
 
         if (draft.kind.hasPlatform || draft.kind == LinkKind.Local) {
             SelectField(
@@ -175,21 +175,21 @@ fun LinkEditor(draft: LinkDraft, errors: LinkErrors?, onChange: (LinkDraft) -> U
                 "Команда", draft.command, { onChange(draft.copy(command = it)) }, placeholder = "npm run dev", mono = true, maxLength = 2000,
                 error = errors?.command, hint = "Выполняется агентом на Mac в вашей оболочке (zsh). С телефона команда не запускается — только хранится в проекте.",
             )
-            FormField("Папка проекта", draft.cwd, { onChange(draft.copy(cwd = it)) }, "~/Projects/my-app", keyboard = URL_KEYBOARD, mono = true)
+            FormField("Папка проекта", draft.cwd, { onChange(draft.copy(cwd = it.take(1000))) }, "~/Projects/my-app", keyboard = URL_KEYBOARD, mono = true)
             FormField(
-                "Открыть после запуска", draft.url, { onChange(draft.copy(url = it)) }, "http://localhost:3000",
+                "Открыть после запуска", draft.url, { onChange(draft.copy(url = it.take(2000))) }, "http://localhost:3000",
                 hint = "Необязательно: ждём, пока порт откроется", error = errors?.url, keyboard = URL_KEYBOARD,
             )
         } else {
             val f = urlField(draft.kind)
             FormField(
                 f.label, draft.url,
-                { url -> onChange(draft.copy(url = url, platform = if (!draft.platformTouched) guessPlatform(url) ?: draft.platform else draft.platform)) },
+                { url -> onChange(draft.copy(url = url.take(2000), platform = if (!draft.platformTouched) guessPlatform(url) ?: draft.platform else draft.platform)) },
                 f.placeholder, hint = f.hint, error = errors?.url, keyboard = URL_KEYBOARD,
             )
             if (draft.kind == LinkKind.Deeplink) {
                 FormField(
-                    "Если приложение не установлено", draft.fallbackUrl, { onChange(draft.copy(fallbackUrl = it)) }, "https://play.google.com/…",
+                    "Если приложение не установлено", draft.fallbackUrl, { onChange(draft.copy(fallbackUrl = it.take(2000))) }, "https://play.google.com/…",
                     hint = "Необязательно: иначе возьмём ссылку «Магазин / Загрузка» той же платформы", error = errors?.fallbackUrl, keyboard = URL_KEYBOARD,
                 )
             }
@@ -202,11 +202,14 @@ fun LinkEditor(draft: LinkDraft, errors: LinkErrors?, onChange: (LinkDraft) -> U
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProjectFormSheet(initial: Project?, onDismiss: () -> Unit, onSubmit: (ProjectInput) -> Unit) {
+    // What the form was opened with: fields left as they were keep changes that synced meanwhile.
+    val start = remember { initial }
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var description by remember { mutableStateOf(initial?.description ?: "") }
     var status by remember { mutableStateOf(initial?.status ?: ProjectStatus.Idea) }
     var tags by remember { mutableStateOf(initial?.tags?.joinToString(", ") ?: "") }
     val links = remember { mutableStateListOf<LinkDraft>().apply { initial?.links?.map { it.toDraft() }?.let(::addAll) } }
+    var tagsError by remember { mutableStateOf<String?>(null) }
     var nameError by remember { mutableStateOf<String?>(null) }
     val linkErrors = remember { mutableStateMapOf<String, LinkErrors>() }
     var secret by remember { mutableStateOf(initial?.secret == true) }
@@ -230,13 +233,21 @@ fun ProjectFormSheet(initial: Project?, onDismiss: () -> Unit, onSubmit: (Projec
                 }
             }
             nameError = if (name.isBlank()) "Введите название" else null
-            if (nameError != null || linkErrors.isNotEmpty()) return@submit false
-            onSubmit(ProjectInput(name.trim(), description.trim(), status, tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct(), cleaned,
-                secret = if (own && secret != (initial?.secret == true)) secret else null))
+            val tagList = tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            tagsError = if (tagList.size > 30 || tagList.any { it.length > 40 }) "Не больше 30 тегов, каждый до 40 символов" else null
+            if (nameError != null || tagsError != null || linkErrors.isNotEmpty()) return@submit false
+            onSubmit(ProjectInput(
+                if (start != null && name == start.name) initial!!.name else name.trim(),
+                if (start != null && description == start.description) initial!!.description else description.trim(),
+                if (start != null && status == start.status) initial!!.status else status,
+                if (start != null && tags == start.tags.joinToString(", ")) initial!!.tags else tagList,
+                if (start != null && links.toList() == start.links.map { it.toDraft() }) initial!!.links else cleaned,
+                secret = if (own && secret != (start?.secret == true)) secret else null,
+            ))
             true
         },
     ) {
-        DSTextField("Название", name, { name = it; nameError = null }, placeholder = "Например, Трекер привычек", error = nameError)
+        DSTextField("Название", name, { name = it.take(200); nameError = null }, placeholder = "Например, Трекер привычек", error = nameError)
         TextArea("Описание", description, { description = it }, placeholder = "Коротко: что это и зачем", maxLength = 500)
         Column(verticalArrangement = Arrangement.spacedBy(DSSpace.sm)) {
             Text("Статус", style = MaterialTheme.typography.labelLarge, color = DS.colors.textSecondary)
@@ -244,7 +255,7 @@ fun ProjectFormSheet(initial: Project?, onDismiss: () -> Unit, onSubmit: (Projec
                 ProjectStatus.entries.forEach { s -> DSChip(s.label, selected = status == s, soft = true, onClick = { status = s }) }
             }
         }
-        DSTextField("Теги", tags, { tags = it }, placeholder = "react, mobile", hint = "Через запятую")
+        DSTextField("Теги", tags, { tags = it; tagsError = null }, placeholder = "react, mobile", error = tagsError, hint = "Через запятую")
         if (own) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DSSpace.md)) {
             Column(Modifier.weight(1f)) {
                 Text("Секретный проект", style = MaterialTheme.typography.bodyLarge, color = DS.colors.textPrimary)
@@ -280,7 +291,7 @@ fun ProjectFormSheet(initial: Project?, onDismiss: () -> Unit, onSubmit: (Projec
             DSButton(
                 "Добавить ссылку",
                 { links += LinkDraft(id = uid(), kind = if (links.any { it.kind == LinkKind.Web }) LinkKind.Deeplink else LinkKind.Web) },
-                variant = DSButtonVariant.Outline, size = DSButtonSize.Sm, leadingIcon = Icons.Rounded.Add,
+                variant = DSButtonVariant.Outline, size = DSButtonSize.Sm, leadingIcon = Icons.Rounded.Add, enabled = links.size < 50,
             )
         }
     }

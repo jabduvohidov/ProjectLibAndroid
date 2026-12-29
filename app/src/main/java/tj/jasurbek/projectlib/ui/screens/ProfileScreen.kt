@@ -278,7 +278,8 @@ private fun SessionsSection() {
     val scope = rememberCoroutineScope()
     var sessions by remember { mutableStateOf<List<DeviceSession>?>(null) }
     var reload by remember { mutableStateOf(0) }
-    LaunchedEffect(reload) { sessions = runCatching { app.api.sessions() }.getOrElse { emptyList() } }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(reload) { runCatching { app.api.sessions() }.onSuccess { sessions = it; failed = false }.onFailure { failed = true } }
     val list = sessions
     if (list != null && list.isEmpty()) return // token sign-in has no sessions
     val others = list?.count { !it.current } ?: 0
@@ -287,7 +288,8 @@ private fun SessionsSection() {
         DSSectionHeader("Устройства")
         Text("Где выполнен вход в ваш аккаунт.", style = MaterialTheme.typography.bodySmall, color = DS.colors.textTertiary)
         ListGroup {
-            if (list == null) Box(Modifier.padding(DSSpace.lg)) { DSSkeleton(Modifier.fillMaxWidth(0.5f).height(20.dp)) }
+            if (failed && list == null) Text("Не удалось загрузить: сервер недоступен.", style = MaterialTheme.typography.bodyMedium, color = DS.colors.textSecondary, modifier = Modifier.padding(DSSpace.lg))
+            else if (list == null) Box(Modifier.padding(DSSpace.lg)) { DSSkeleton(Modifier.fillMaxWidth(0.5f).height(20.dp)) }
             else list.forEachIndexed { i, s ->
                 if (i > 0) GroupDivider()
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = DSSpace.lg, vertical = DSSpace.sm),
@@ -325,7 +327,8 @@ private fun PasskeysSection() {
     var keys by remember { mutableStateOf<List<Passkey>?>(null) }
     var reload by remember { mutableStateOf(0) }
     var toDelete by remember { mutableStateOf<Passkey?>(null) }
-    LaunchedEffect(reload) { keys = runCatching { app.api.passkeys() }.getOrElse { emptyList() } }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(reload) { runCatching { app.api.passkeys() }.onSuccess { keys = it; failed = false }.onFailure { failed = true } }
 
     Column(verticalArrangement = Arrangement.spacedBy(DSSpace.sm)) {
         DSSectionHeader("Ключи входа (passkey)")
@@ -333,6 +336,7 @@ private fun PasskeysSection() {
         ListGroup {
             val list = keys
             when {
+                failed && list == null -> Text("Не удалось загрузить: сервер недоступен.", style = MaterialTheme.typography.bodyMedium, color = DS.colors.textSecondary, modifier = Modifier.padding(DSSpace.lg))
                 list == null -> Box(Modifier.padding(DSSpace.lg)) { DSSkeleton(Modifier.fillMaxWidth(0.5f).height(20.dp)) }
                 list.isEmpty() -> Text("Ключей нет.", style = MaterialTheme.typography.bodyMedium, color = DS.colors.textSecondary, modifier = Modifier.padding(DSSpace.lg))
                 else -> list.forEachIndexed { i, k ->

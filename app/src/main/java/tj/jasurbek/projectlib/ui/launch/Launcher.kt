@@ -101,8 +101,21 @@ fun linkIcon(l: Link): ImageVector = when (l.kind) {
     else -> platformIcon(l.effectivePlatform)
 }
 
+/** intent://… link of a web page. As browsers do: only screens open to the web, never a component the page picked. */
+private fun openIntentLink(context: Context, url: String): Boolean {
+    val intent = try { Intent.parseUri(url, Intent.URI_INTENT_SCHEME) } catch (_: java.net.URISyntaxException) { return false }
+    val fallback = intent.getStringExtra("browser_fallback_url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+    intent.addCategory(Intent.CATEGORY_BROWSABLE)
+    intent.component = null
+    intent.selector = null
+    intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK // the link's own flags could grant access to our files
+    return try { context.startActivity(intent); true }
+    catch (_: ActivityNotFoundException) { fallback != null && openExternal(context, fallback) }
+    catch (_: SecurityException) { false }
+}
+
 /** Opens a URL with whatever app handles it (browser, Play Store…). Returns false when nothing can. */
-fun openExternal(context: Context, url: String): Boolean = try {
+fun openExternal(context: Context, url: String): Boolean = if (url.startsWith("intent:", ignoreCase = true)) openIntentLink(context, url) else try {
     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     true
 } catch (_: ActivityNotFoundException) {

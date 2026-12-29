@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +57,8 @@ private fun UnlockSheet(change: Boolean = false, onDismiss: () -> Unit) {
     var repeat by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val unlocked by lock.unlocked.collectAsState()
+    // Locked while this sheet was open: a new password needs the old one (or the fingerprint) again.
+    if (change && !unlocked) { LaunchedEffect(Unit) { onDismiss() }; return }
     if (unlocked && !change) { onDismiss(); return } // the fingerprint prompt succeeded
 
     FormSheet(

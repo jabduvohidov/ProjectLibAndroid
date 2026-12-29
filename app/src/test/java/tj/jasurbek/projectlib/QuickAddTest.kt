@@ -25,6 +25,9 @@ class QuickAddTest {
         assertEquals("2027-01-15", parseQuick("a 15.01", today = wed).dueDate)
         assertEquals("2026-12-20", parseQuick("a 20.12", today = wed).dueDate)
         assertEquals("a 31.02", parseQuick("a 31.02", today = wed).title)
+        assertEquals("2028-02-29", parseQuick("a 29.02", today = wed).dueDate)
+        assertEquals("2032-02-29", parseQuick("a 29.02", today = LocalDate.of(2028, 3, 1)).dueDate)
+        assertEquals(null, parseQuick("a 29.02.2027", today = wed).dueDate)
     }
 
     @Test fun unknownWordsStay() {

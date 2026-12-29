@@ -32,11 +32,12 @@ private fun dateOf(word: String, today: LocalDate): String? {
     }
     val m = DATE.matchEntire(w) ?: return null
     val (d, mo, y) = m.destructured
-    return try {
-        var date = LocalDate.of(if (y.isEmpty()) today.year else y.toInt(), mo.toInt(), d.toInt())
-        if (y.isEmpty() && date < today) date = date.plusYears(1) // "15.01" in December → next year
-        date.toString()
-    } catch (_: DateTimeException) { null } // 31.02
+    // No year: the next such day ("15.01" in December → next year; "29.02" → the next leap year, at most 8 years away).
+    val years = if (y.isEmpty()) today.year..today.year + 8 else y.toInt()..y.toInt()
+    return years.firstNotNullOfOrNull { year ->
+        try { LocalDate.of(year, mo.toInt(), d.toInt()) } catch (_: DateTimeException) { null } // 31.02
+            ?.takeIf { y.isNotEmpty() || it >= today }
+    }?.toString()
 }
 
 fun parseQuick(text: String, projects: List<Pair<String, String>> = emptyList(), today: LocalDate = LocalDate.now()): Quick {

@@ -163,6 +163,8 @@ fun GlassDropdown(
             current.value = null
         }
     }
+    // The trigger left the screen with its menu open (idea deleted elsewhere, secret lock): nobody else would close it.
+    DisposableEffect(Unit) { onDispose { current.value?.open = false } }
 }
 
 /** Draws the open menu over everything in the app window. Place last in the root Box. */

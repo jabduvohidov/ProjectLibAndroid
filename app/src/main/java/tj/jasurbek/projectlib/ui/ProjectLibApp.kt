@@ -100,6 +100,19 @@ private fun NavHostController.switchTab(route: String) = navigate(route) {
     restoreState = true
 }
 
+/** The tab a screen belongs to. */
+private fun tabOf(route: String) = when {
+    route.startsWith("project") || route.startsWith("run") -> "projects"
+    route == "profile" -> "settings"
+    else -> route
+}
+
+/** Another tab → switch; the tab we are already in → back to its first screen (switching would restore the same stack). */
+private fun NavHostController.openTab(route: String) {
+    val here = tabOf(currentDestination?.route ?: "projects")
+    if (here != route || !popBackStack(route, inclusive = false)) switchTab(route)
+}
+
 @Composable
 fun ProjectLibApp(app: App) {
     val settings by app.settings.state.collectAsStateWithLifecycle()
@@ -131,21 +144,17 @@ fun ProjectLibApp(app: App) {
 
         val nav = remember(navController) {
             Nav(
-                back = { if (!navController.popBackStack()) navController.switchTab("projects") },
+                back = { if (!navController.popBackStack()) navController.openTab("projects") },
                 project = { id -> navController.navigate("project/${Uri.encode(id)}") { launchSingleTop = true } },
                 run = { p, l -> navController.navigate("run/${Uri.encode(p)}/${Uri.encode(l)}") },
-                projects = { navController.switchTab("projects") },
-                settings = { navController.switchTab("settings") },
+                projects = { navController.openTab("projects") },
+                settings = { navController.openTab("settings") },
                 profile = { navController.navigate("profile") { launchSingleTop = true } },
             )
         }
         val entry by navController.currentBackStackEntryAsState()
         val route = entry?.destination?.route ?: "projects"
-        val activeTab = when {
-            route.startsWith("project") || route.startsWith("run") -> "projects"
-            route == "profile" -> "settings"
-            else -> route
-        }
+        val activeTab = tabOf(route)
 
         val minimize = rememberMinimizeOnScroll()
         val actionSlot = remember { mutableStateOf<ShellAction?>(null) }
@@ -184,7 +193,7 @@ fun ProjectLibApp(app: App) {
                             tabs(auth.isAdmin).map { TabItem(it.route, it.label, it.icon) },
                             selectedId = activeTab,
                             // Same tab on a pushed screen (a project) → back to its list, like iOS; the open list itself → nothing.
-                            onSelect = { minimize.restore(); if (route != it) navController.switchTab(it) },
+                            onSelect = { minimize.restore(); if (route != it) navController.openTab(it) },
                             minimized = minimize.minimized,
                             onRestore = minimize::restore,
                             action = actionSlot.value,
@@ -208,6 +217,8 @@ fun ProjectLibApp(app: App) {
                                 Column(verticalArrangement = Arrangement.spacedBy(DSSpace.sm)) {
                                     if (auth.me != null) Text("Сейчас вы вошли как ${auth.me!!.name}. Вход другим пользователем удалит копию данных с телефона.",
                                         style = MaterialTheme.typography.bodySmall, color = DS.colors.textSecondary)
+                                    if (sync.pending > 0) Text("Не отправлено изменений: ${sync.pending}. При входе другим пользователем они пропадут.",
+                                        style = MaterialTheme.typography.bodySmall, color = DS.colors.danger)
                                     CodeSignInForm(server.ifEmpty { app.settings.current.serverUrl }, code,
                                         onCancel = { app.pendingPair.value = null }, onDone = { app.pendingPair.value = null })
                                 }

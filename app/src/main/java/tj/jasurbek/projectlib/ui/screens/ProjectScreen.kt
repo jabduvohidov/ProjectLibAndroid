@@ -292,11 +292,11 @@ fun ProjectScreen(id: String, nav: Nav) {
             }
             else -> item(key = "ideas-list") {
                 ListGroup {
-                    ideas.forEachIndexed { i, idea ->
+                    ideas.forEachIndexed { i, idea -> androidx.compose.runtime.key(idea.id) {
                         if (i > 0) GroupDivider()
                         IdeaRow(project.id, idea, onEdit = { openIdea = idea.id }, onDelete = { ideaToDelete = idea }, columns = columns,
                             readOnly = !canEdit, showAuthor = !owner || project.shareCount > 0)
-                    }
+                    } }
                 }
             }
         }

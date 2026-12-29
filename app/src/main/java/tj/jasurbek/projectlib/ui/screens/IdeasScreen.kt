@@ -114,11 +114,11 @@ fun IdeasScreen(nav: Nav) {
                                 modifier = Modifier.clickable { nav.project(project.id) }.padding(DSSpace.xs))
                         }
                         ListGroup {
-                            ideas.forEachIndexed { i, idea ->
+                            ideas.forEachIndexed { i, idea -> androidx.compose.runtime.key(idea.id) {
                                 if (i > 0) GroupDivider()
                                 IdeaRow(project.id, idea, onEdit = { editing = Target(project.id, idea) }, onDelete = { deleting = Target(project.id, idea) }, columns = project.columns,
                                     readOnly = !project.canEdit, showAuthor = !project.isOwn || project.shareCount > 0)
-                            }
+                            } }
                         }
                     }
                 }
@@ -131,7 +131,8 @@ fun IdeasScreen(nav: Nav) {
         IdeaEditSheet(t.projectId, t.idea.id, p?.columns ?: DEFAULT_STATUSES, readOnly = p?.canEdit != true, onDismiss = { editing = null },
             onDelete = { editing = null; deleting = Target(t.projectId, it) })
     }
-    deleting?.let { t ->
+    // Gone or locked meanwhile: its title must not stay on screen.
+    deleting?.takeIf { t -> projects.any { it.id == t.projectId } }?.let { t ->
         ConfirmDialog("Удалить идею?", "«${t.idea.title}» будет удалена.", "Удалить идею",
             onConfirm = { repo.deleteIdea(t.projectId, t.idea.id); toast("Идея удалена") }, onDismiss = { deleting = null })
     }

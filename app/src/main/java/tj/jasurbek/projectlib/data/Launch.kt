@@ -51,6 +51,7 @@ fun fallbackFor(p: Project, link: Link): String? {
 fun guessPlatform(url: String): Platform? {
     val u = url.lowercase()
     return when {
+        Regex("apps\\.apple\\.com/.*[?&]mt=12\\b").containsMatchIn(u) -> Platform.Macos // Mac App Store: same /app/ address as iOS
         Regex("apps\\.apple\\.com/.*/app/|testflight\\.apple\\.com|itms-apps:|\\.ipa(\\?|$)").containsMatchIn(u) -> Platform.Ios
         Regex("play\\.google\\.com|market:|\\.apk(\\?|$)|\\.aab(\\?|$)").containsMatchIn(u) -> Platform.Android
         Regex("apps\\.apple\\.com/.*mac|macappstore:|\\.dmg(\\?|$)|\\.pkg(\\?|$)").containsMatchIn(u) -> Platform.Macos

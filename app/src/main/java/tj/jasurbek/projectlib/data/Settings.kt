@@ -76,7 +76,8 @@ class Settings(context: Context) {
     /** Small JSON blobs cached between launches (signed-in user, people directory). */
     fun cache(key: String): String? = prefs.getString("cache.$key", null)
     fun putCache(key: String, value: String?) { prefs.edit().apply { if (value == null) remove("cache.$key") else putString("cache.$key", value) }.apply() }
-    fun skipSetup() = edit { putBoolean("onboarded", true) }
+    /** "Продолжить без сервера": after a sign-out the old address must go too, else the app keeps asking to sign in. */
+    fun skipSetup() = edit { putBoolean("onboarded", true); putString("serverUrl", "") }
     fun setTheme(t: ThemePref) = edit { putString("theme", t.name) }
     fun setGlass(on: Boolean) = edit { putBoolean("glass", on) }
     fun setContentGlass(on: Boolean) = edit { putBoolean("contentGlass", on) }

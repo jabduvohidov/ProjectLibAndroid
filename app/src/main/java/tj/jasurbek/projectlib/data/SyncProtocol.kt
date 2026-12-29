@@ -3,7 +3,11 @@ package tj.jasurbek.projectlib.data
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
@@ -83,11 +87,17 @@ private inline fun <reified T> T.patched(patch: JsonObject, fields: List<String>
 fun Project.withPatch(patch: JsonObject) = patched(patch, PROJECT_FIELDS)
 fun Idea.withPatch(patch: JsonObject) = patched(patch, IDEA_FIELDS)
 
+/** An absent field and an empty one ("" / [] / false) mean the same (web: store.ts orEmpty). */
+fun orEmpty(v: JsonElement?): JsonElement = when {
+    v == null || v is JsonNull || (v is JsonArray && v.isEmpty()) || v == JsonPrimitive(false) -> JsonPrimitive("")
+    else -> v
+}
+
 /** The fields of [next] that differ from [cur] (null when nothing changed). */
 inline fun <reified T> diffFields(cur: T, next: T, fields: List<String>): JsonObject? {
     val a = AppJson.encodeToJsonElement(cur).jsonObject
     val b = AppJson.encodeToJsonElement(next).jsonObject
-    val out = fields.filter { it in b && a[it] != b[it] }.associateWith { b.getValue(it) }
+    val out = fields.filter { it in b && orEmpty(a[it]) != orEmpty(b[it]) }.associateWith { b.getValue(it) }
     return if (out.isEmpty()) null else JsonObject(out)
 }
 
@@ -115,7 +125,12 @@ fun applyOp(projects: List<Project>, op: Op): List<Project> {
         }
         is Op.IdeaDelete -> map(op.projectId) { p -> p.copy(updatedAt = maxOf(p.updatedAt, op.at), ideas = p.ideas.filter { it.id != op.id }) }
         // Import / "delete all" replace only your own projects; ones shared with you stay.
-        is Op.ReplaceAll -> op.projects + projects.filter { !it.isOwn }
+        is Op.ReplaceAll -> {
+            // Never the same id twice: list keys must be unique, a duplicate crashes the screen.
+            val shared = projects.filter { !it.isOwn }
+            val ids = shared.map { it.id }.toSet()
+            op.projects.filter { it.id !in ids }.distinctBy { it.id } + shared
+        }
     }
 }
 

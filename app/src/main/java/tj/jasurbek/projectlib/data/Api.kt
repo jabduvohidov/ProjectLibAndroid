@@ -90,13 +90,13 @@ class Api(private val settings: Settings) {
     }
 
     private suspend fun call(request: Request): String = withContext(Dispatchers.IO) {
-        val response: Response = try {
-            client.newCall(request).execute()
+        // The connection can also break while the body is being read.
+        val (res: Response, text: String) = try {
+            client.newCall(request).execute().use { it to it.body.string() }
         } catch (e: IOException) {
             throw HttpFailure(503, "Сервер недоступен")
         }
-        response.use { res ->
-            val text = res.body.string()
+        run {
             if (!res.isSuccessful) {
                 val error = runCatching { AppJson.parseToJsonElement(text) as JsonObject }.getOrNull()?.get("error")?.jsonPrimitive?.contentOrNull
                 // A 5xx that isn't our server's JSON comes from a proxy in front of it → server unreachable.
@@ -145,7 +145,7 @@ class Api(private val settings: Settings) {
                 else -> e
             }
         }
-        return AppJson.decodeFromString(Attachment.serializer(), text)
+        return runCatching { AppJson.decodeFromString(Attachment.serializer(), text) }.getOrElse { throw HttpFailure(502, "Неожиданный ответ сервера") }
     }
 
     /** Image URL of an upload; the interceptor adds the credentials. */

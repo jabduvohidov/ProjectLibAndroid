@@ -78,6 +78,14 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 onDispose {}
             }
+            // Unlocked secret projects must not show in the list of recent apps.
+            val unlocked by app.secretLock.unlocked.collectAsStateWithLifecycle()
+            DisposableEffect(unlocked) {
+                if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!unlocked)
+                else if (unlocked) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                onDispose {}
+            }
             AppTheme(darkTheme = dark) { ProjectLibApp(app) }
         }
     }
